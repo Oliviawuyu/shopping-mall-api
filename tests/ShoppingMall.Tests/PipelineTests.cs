@@ -6,7 +6,8 @@ namespace ShoppingMall.Tests;
 /// <summary>CorrelationId、安全標頭、CORS。</summary>
 public sealed class PipelineTests(ApiFactory factory) : IClassFixture<ApiFactory>
 {
-    private readonly HttpClient _client = factory.CreateClient();
+    // 預設全部需登入：沒帶 Token 時，404／405／415 都會先被回成 401（另有測試驗證），所以這裡用已登入的 client
+    private readonly HttpClient _client = factory.CreateAuthenticatedClient();
     private const string Allowed = "http://localhost:4200";
     private const string Evil = "https://evil.example";
 

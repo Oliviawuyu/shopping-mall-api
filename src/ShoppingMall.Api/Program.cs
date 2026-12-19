@@ -3,8 +3,10 @@ using System.Text.Json.Serialization;
 using ShoppingMall.Api.Infrastructure;
 using ShoppingMall.Api.Infrastructure.Errors;
 using ShoppingMall.Api.Infrastructure.Security;
+using ShoppingMall.Api.Logging;
 using ShoppingMall.Api.Middleware;
 using ShoppingMall.Api.Repositories;
+using ShoppingMall.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -37,13 +39,23 @@ builder.Services
 
 // ── 設定與安全
 builder.Services.AddSecretKeys();
+builder.Services.AddJwtAuthentication(builder.Configuration);   // JWT 驗證 + 預設全部需登入
 builder.Services.AddFrontendCors(builder.Configuration);
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(o => o.AddDocumentTransformer<BearerSecurityTransformer>());
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<IAuditLogger, AuditLogger>();
 
 // ── 時間與記憶體資料（Singleton：承載記憶體資料）
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IProductRepository>(_ => new InMemoryProductRepository(SeedData.Products()));
 builder.Services.AddSingleton<IAccountRepository>(_ => new InMemoryAccountRepository(SeedData.Accounts()));
+builder.Services.AddSingleton<IUserRepository>(_ => new InMemoryUserRepository(SeedData.Users()));
+builder.Services.AddSingleton<KeyedLock>();
+builder.Services.AddSingleton<LoginAttemptTracker>();
+
+// ── 業務邏輯（Scoped）
+builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<AccountService>();
 
 var app = builder.Build();
 
@@ -55,19 +67,23 @@ if (!app.Environment.IsDevelopment()) app.UseHsts();
 app.UseHttpsRedirection();
 app.UseMiddleware<SecurityHeadersMiddleware>();  // 5. 安全標頭
 app.UseCors(CorsSetup.PolicyName);               // 6. 在驗證、限流之前；預檢請求在此結束
-                                                 // 7. UseAuthentication
-                                                 // 8. UseRateLimiter
-app.UseAuthorization();                          // 9.
 
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();                            // /openapi/v1.json（M2 加上 FallbackPolicy 後需 AllowAnonymous）
+    // Swagger UI 是靜態頁面（不是端點），放在驗證之前，否則會被「預設全部需登入」擋下
     app.UseSwaggerUI(o =>
     {
         o.SwaggerEndpoint("/openapi/v1.json", "ShoppingMall API v1");
         o.RoutePrefix = "swagger";
     });
 }
+
+app.UseAuthentication();                         // 7.
+                                                 // 8. UseRateLimiter
+app.UseAuthorization();                          // 9.
+
+if (app.Environment.IsDevelopment())
+    app.MapOpenApi().AllowAnonymous();           // /openapi/v1.json；FallbackPolicy 下需明確允許匿名
 
 app.MapControllers();
 

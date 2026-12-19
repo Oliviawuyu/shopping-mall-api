@@ -1,11 +1,14 @@
 using System.ComponentModel.DataAnnotations;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using ShoppingMall.Api.Infrastructure.Errors;
+using ShoppingMall.Api.Infrastructure.Security;
 
 namespace ShoppingMall.Tests.Infrastructure;
 
@@ -32,6 +35,18 @@ public class ApiFactory : WebApplicationFactory<Program>
         }));
         builder.ConfigureServices(s => s.AddControllers().AddApplicationPart(typeof(TestOnlyController).Assembly));
     }
+
+    /// <summary>
+    /// 已登入的 client：直接以應用程式的 JwtTokenService 簽發 Token（不經過登入 API，
+    /// 避免每個測試都做一次約 0.3 秒的 BCrypt 比對，也不會觸發登入失敗鎖定）。
+    /// </summary>
+    public HttpClient CreateAuthenticatedClient(string username = "demo")
+    {
+        var client = CreateClient();
+        var token = Services.GetRequiredService<JwtTokenService>().Create(username);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
 }
 
 /// <summary>以真正的 Kestrel 啟動（.NET 10 UseKestrel），用於驗證 Kestrel 的請求大小上限（413）。</summary>
@@ -42,6 +57,7 @@ public sealed class KestrelApiFactory : ApiFactory
 
 /// <summary>測試專用端點：產生各種錯誤以驗證統一錯誤格式。</summary>
 [ApiController]
+[AllowAnonymous]   // 測試錯誤格式用，不需登入
 [Route("api/__test")]
 public sealed class TestOnlyController : ControllerBase
 {

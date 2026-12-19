@@ -45,6 +45,24 @@ public static class SeedData
         },
     ];
 
+    /// <summary>
+    /// 預設帳號。只放 BCrypt 雜湊，不放明文（密碼見 README：demo／Demo@1234、poor／Poor@1234）。
+    /// 雜湊以 PasswordHasher 相同參數預先計算（work factor 12，各自隨機 salt）。
+    /// </summary>
+    public static IEnumerable<User> Users() =>
+    [
+        new()
+        {
+            Username = "demo", DisplayName = "測試用戶",
+            PasswordHash = "$2a$12$u845D41ObjIjrDVMH.GGBuAKJkL0dJ94lvHZcFdYGOoitkd/sLUGC",
+        },
+        new()
+        {
+            Username = "poor", DisplayName = "餘額不足測試",
+            PasswordHash = "$2a$12$WssACOhGO9KTBba0/tHoYuotBuwaC8STvDahRVim.J.Ne8t1duB4O",
+        },
+    ];
+
     public static IEnumerable<Account> Accounts() =>
     [
         new() { Username = "demo", Balance = 1_000_000m },

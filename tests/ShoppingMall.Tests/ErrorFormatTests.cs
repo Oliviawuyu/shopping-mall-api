@@ -7,7 +7,8 @@ namespace ShoppingMall.Tests;
 /// <summary>所有錯誤皆為統一格式。</summary>
 public sealed class ErrorFormatTests(ApiFactory factory) : IClassFixture<ApiFactory>
 {
-    private readonly HttpClient _client = factory.CreateClient();
+    // 預設全部需登入：沒帶 Token 時，404／405／415 都會先被回成 401（另有測試驗證），所以這裡用已登入的 client
+    private readonly HttpClient _client = factory.CreateAuthenticatedClient();
     private const string Echo = "/api/__test/echo";
     private const string ValidBody = """{"items":[{"productId":"IP16P-256-BLK","quantity":2}],"name":"王小明","remark":""}""";
 
