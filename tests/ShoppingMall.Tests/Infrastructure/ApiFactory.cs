@@ -24,6 +24,9 @@ public class ApiFactory : WebApplicationFactory<Program>
     protected virtual string? JwtKey { get; } = NewKey();
     protected virtual string? HmacKey { get; } = NewKey();
 
+    /// <summary>一般測試把限流調得很高，避免誤觸；限流測試（RateLimitTests）再調低。</summary>
+    protected virtual int RateLimitPerMinute => 10_000;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(EnvironmentName);
@@ -32,6 +35,7 @@ public class ApiFactory : WebApplicationFactory<Program>
         {
             ["Jwt:Key"] = JwtKey,
             ["Validation:HmacKey"] = HmacKey,
+            ["RateLimit:LoginPerMinute"] = RateLimitPerMinute.ToString(),
         }));
         builder.ConfigureServices(s => s.AddControllers().AddApplicationPart(typeof(TestOnlyController).Assembly));
     }

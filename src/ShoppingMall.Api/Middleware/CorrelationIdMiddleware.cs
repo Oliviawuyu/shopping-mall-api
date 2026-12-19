@@ -11,7 +11,7 @@ public sealed class CorrelationIdMiddleware(RequestDelegate next, ILogger<Correl
     public const string HeaderName = "X-Correlation-Id";
 
     // 白名單：只允許英數與 '-'，長度 8～64。static 只建立一次，Compiled 讓比對更快
-    private static readonly Regex ValidId = new("^[A-Za-z0-9-]{8,64}$", RegexOptions.Compiled);
+    private static readonly Regex ValidId = new(@"^[A-Za-z0-9-]{8,64}\z", RegexOptions.Compiled);
 
     public async Task InvokeAsync(HttpContext ctx)
     {

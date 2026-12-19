@@ -8,6 +8,7 @@ using ShoppingMall.Api.Infrastructure.Security;
 using ShoppingMall.Api.Infrastructure;
 using ShoppingMall.Api.Infrastructure.Errors;
 using ShoppingMall.Api.Repositories;
+using ShoppingMall.Api.Services;
 using ShoppingMall.Tests.Infrastructure;
 
 namespace ShoppingMall.Tests;
@@ -89,6 +90,25 @@ public sealed class SecretKeysTests
     }
 
     [Fact]
+    public void Development_GeneratedKeys_AreTheSameEverywhereInOneApp()
+    {
+        // 啟動檢查用 IOptionsMonitor、程式碼用 IOptions，兩者各自建立設定；
+        // 自動產生的金鑰必須只產生一次，否則簽發 token 與驗證 token 可能用到不同的金鑰
+        var services = new ServiceCollection()
+            .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
+            .AddSingleton<IHostEnvironment>(new FakeEnvironment("Development"))
+            .AddLogging();
+        services.AddSecretKeys();
+        using var provider = services.BuildServiceProvider();
+
+        var fromMonitor = provider.GetRequiredService<IOptionsMonitor<SecretKeys>>().CurrentValue;
+        var fromOptions = provider.GetRequiredService<IOptions<SecretKeys>>().Value;
+
+        Assert.Equal(fromMonitor.JwtKey, fromOptions.JwtKey);
+        Assert.Equal(fromMonitor.ValidationHmacKey, fromOptions.ValidationHmacKey);
+    }
+
+    [Fact]
     public void Development_WithInvalidKey_IsStillRejected()
     {
         // 有設定但寫錯（過短），即使是 Development 也不自動替換，避免掩蓋設定錯誤
@@ -142,7 +162,9 @@ public sealed class SeedAndRepositoryTests
         var repo = new InMemoryProductRepository(SeedData.Products());
         var all = repo.GetAll();
 
-        Assert.Equal(6, all.Count);
+        Assert.Equal(27, all.Count);
+        Assert.Equal(27, all.Select(p => p.ProductId).Distinct().Count());
+        Assert.All(all, p => Assert.True(OrderValidator.IsValidProductId(p.ProductId), p.ProductId));
         Assert.True(repo.TryGet("IP16PM-1T-TIT", out var max));
         Assert.Equal(54900m, max.Price);
         Assert.Equal(20, max.Stock);

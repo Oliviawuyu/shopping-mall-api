@@ -3,12 +3,6 @@ using ShoppingMall.Api.Domain;
 
 namespace ShoppingMall.Api.Repositories;
 
-public interface IUserRepository
-{
-    /// <summary>以帳號查詢，區分大小寫（Ordinal）。</summary>
-    bool TryGet(string username, out User user);
-}
-
 /// <summary>使用者資料啟動後不再變動，用唯讀的 FrozenDictionary。</summary>
 public sealed class InMemoryUserRepository(IEnumerable<User> seed) : IUserRepository
 {

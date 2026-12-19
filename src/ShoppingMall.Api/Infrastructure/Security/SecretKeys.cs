@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Options;
 
@@ -26,26 +27,34 @@ public static class SecretKeysSetup
     /// </summary>
     public static IServiceCollection AddSecretKeys(this IServiceCollection services)
     {
+        // 自動產生的金鑰「每個應用程式只產生一次」：啟動檢查（ValidateOnStart）與實際使用（IOptions）
+        // 會各自建立一份設定，若每次都重新產生，同一個程式裡會出現兩組不同的金鑰
+        var generated = new ConcurrentDictionary<string, byte[]>();
+
         services.AddOptions<SecretKeys>()
             .Configure<IConfiguration, IHostEnvironment, ILoggerFactory>((keys, config, env, loggerFactory) =>
             {
                 var log = loggerFactory.CreateLogger(typeof(SecretKeys));
-                keys.JwtKey = Resolve(config["Jwt:Key"], "Jwt:Key", env, log);
-                keys.ValidationHmacKey = Resolve(config["Validation:HmacKey"], "Validation:HmacKey", env, log);
+                keys.JwtKey = Resolve(config["Jwt:Key"], "Jwt:Key", env, log, generated);
+                keys.ValidationHmacKey = Resolve(config["Validation:HmacKey"], "Validation:HmacKey", env, log, generated);
             })
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<SecretKeys>, SecretKeysValidator>();
         return services;
     }
 
-    private static byte[] Resolve(string? value, string name, IHostEnvironment env, ILogger log)
+    private static byte[] Resolve(
+        string? value, string name, IHostEnvironment env, ILogger log, ConcurrentDictionary<string, byte[]> generated)
     {
         if (string.IsNullOrWhiteSpace(value) && env.IsDevelopment())
         {
-            log.LogWarning(
-                "未設定 {KeyName}，已自動產生開發用臨時金鑰（重啟後失效）。正式環境請以環境變數或機密管理服務設定",
-                name);
-            return RandomNumberGenerator.GetBytes(SecretKeys.MinKeyBytes);
+            return generated.GetOrAdd(name, _ =>
+            {
+                log.LogWarning(
+                    "未設定 {KeyName}，已自動產生開發用臨時金鑰（重啟後失效）。正式環境請以環境變數或機密管理服務設定",
+                    name);
+                return RandomNumberGenerator.GetBytes(SecretKeys.MinKeyBytes);
+            });
         }
         return Decode(value);
     }

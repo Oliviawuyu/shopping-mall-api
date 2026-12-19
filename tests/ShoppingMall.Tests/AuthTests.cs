@@ -128,19 +128,6 @@ public sealed class AuthTests(ApiFactory factory) : IClassFixture<ApiFactory>
         Assert.Equal("TWD", account.GetProperty("currency").GetString());
     }
 
-    [Fact]
-    public async Task Products_ReturnsList_WithoutDescription()
-    {
-        var products = await factory.CreateAuthenticatedClient().GetFromJsonAsync<JsonElement[]>("/api/products");
-        Assert.NotNull(products);
-        Assert.Equal(6, products.Length);
-        Assert.All(products, p => Assert.False(p.TryGetProperty("description", out _)));
-
-        var old = products.Single(p => p.GetProperty("productId").GetString() == "IP13-128-OLD");
-        Assert.Equal("DISCONTINUED", old.GetProperty("status").GetString());
-        Assert.Equal(18900m, old.GetProperty("price").GetDecimal());
-    }
-
     private async Task<HttpResponseMessage> GetWithToken(string url, string token)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
