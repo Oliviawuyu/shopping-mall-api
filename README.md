@@ -9,7 +9,7 @@
 
 ## 快速開始
 
-需要 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)（10.0.405 以上的 10.0 版本）。
+需要 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)（10.0.100 以上的 10.0 版本）。
 
 ```bash
 dotnet run --project src/ShoppingMall.Api
