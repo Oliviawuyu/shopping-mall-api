@@ -10,18 +10,14 @@ namespace ShoppingMall.Api.Dtos;
 /// <param name="TotalPages">總頁數（至少為 1，方便前端顯示「第 1 / 1 頁」）。</param>
 public sealed record PagedResponse<T>(IReadOnlyList<T> Items, int Page, int PageSize, int TotalItems, int TotalPages)
 {
-    /// <summary>從「已依固定順序排好」的完整清單切出一頁。</summary>
+    /// <summary>把 Repository 取出的一頁資料轉成回應格式，並計算總頁數。</summary>
+    /// <param name="pageItems">這一頁的資料（不是全部）。</param>
+    /// <param name="totalItems">全部資料的筆數。</param>
+    /// <param name="map">每一筆要怎麼轉成回應的格式。</param>
     public static PagedResponse<T> From<TSource>(
-        IReadOnlyList<TSource> all, int page, int pageSize, Func<TSource, T> map)
+        IReadOnlyList<TSource> pageItems, int totalItems, int page, int pageSize, Func<TSource, T> map)
     {
-        var totalPages = Math.Max(1, (int)Math.Ceiling(all.Count / (double)pageSize));
-
-        // 用 long 計算要跳過幾筆：page 很大時（例如 2,000,000,000），int 相乘會溢位變成負數
-        var skip = (long)(page - 1) * pageSize;
-        var items = skip >= all.Count
-            ? []
-            : all.Skip((int)skip).Take(pageSize).Select(map).ToList();
-
-        return new PagedResponse<T>(items, page, pageSize, all.Count, totalPages);
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalItems / (double)pageSize));
+        return new PagedResponse<T>(pageItems.Select(map).ToList(), page, pageSize, totalItems, totalPages);
     }
 }

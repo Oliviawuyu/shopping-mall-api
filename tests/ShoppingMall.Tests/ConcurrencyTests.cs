@@ -160,6 +160,23 @@ public sealed class ConcurrencyTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task NoDoubleSpend_OneAccountDifferentProducts_EveryOrderIsCharged()
+    {
+        // 同一個帳戶同時買「不同」商品：兩張訂單沒有共用商品鎖，只靠帳戶鎖保護餘額。
+        // 若沒有帳戶鎖，兩張會讀到相同的餘額，後寫的蓋掉先寫的，少扣一筆錢
+        const int n = 1000;
+        var before = State("A", "u00").Balance;
+        var requests = await Task.WhenAll(Enumerable.Range(0, n)
+            .Select(i => Prepare("u00", Items((i % 2 == 0 ? "A" : "B", 1)))));
+
+        var results = await RunTogether(requests.Select(req => (Func<Task<CreateOrderResult>>)(() =>
+            NewService().CreateAsync("u00", req, Guid.NewGuid().ToString(), CancellationToken.None))));
+
+        Assert.All(results, r => Assert.NotNull(r.Ok));
+        Assert.Equal(before - results.Sum(r => r.Ok!.Order.TotalAmount), State("A", "u00").Balance);
+    }
+
+    [Fact]
     public async Task SameIdempotencyKey_SentTwentyTimesAtOnce_CreatesExactlyOneOrder()
     {
         var key = Guid.NewGuid().ToString();

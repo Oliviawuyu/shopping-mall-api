@@ -30,7 +30,8 @@ public sealed class ProductsController : ApiControllerBase
         page = Math.Max(1, page);
         pageSize = pageSize < 1 ? DefaultPageSize : Math.Min(pageSize, MaxPageSize);
 
-        var result = PagedResponse<ProductResponse>.From(_products.GetAll(), page, pageSize, ProductResponse.From);
+        var products = _products.GetPage(page, pageSize, out var totalItems);
+        var result = PagedResponse<ProductResponse>.From(products, totalItems, page, pageSize, ProductResponse.From);
         return new ResponseData<PagedResponse<ProductResponse>>(result);
     }
 }

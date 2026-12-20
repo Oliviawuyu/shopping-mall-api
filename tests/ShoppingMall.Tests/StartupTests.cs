@@ -171,8 +171,9 @@ public sealed class SeedAndRepositoryTests
     public void Seed_MatchesSpec()
     {
         var repo = new InMemoryProductRepository(SeedData.Products());
-        var all = repo.GetAll();
+        var all = repo.GetPage(1, 100, out var totalItems);
 
+        Assert.Equal(27, totalItems);
         Assert.Equal(27, all.Count);
         Assert.Equal(27, all.Select(p => p.ProductId).Distinct().Count());
         Assert.All(all, p => Assert.True(OrderValidator.IsValidProductId(p.ProductId), p.ProductId));

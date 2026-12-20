@@ -9,6 +9,7 @@ public interface IOrderRepository
 
     bool TryGet(string orderId, out Order order);
 
-    /// <summary>某位使用者的所有訂單，由舊到新；沒有訂單時回傳空清單。</summary>
-    IReadOnlyList<Order> GetByUser(string username);
+    /// <summary>取得某位使用者的一頁訂單，由新到舊；沒有訂單時回傳空清單。</summary>
+    /// <param name="totalItems">這位使用者的訂單總數，用來計算總頁數。</param>
+    IReadOnlyList<Order> GetPageByUser(string username, int page, int pageSize, out int totalItems);
 }

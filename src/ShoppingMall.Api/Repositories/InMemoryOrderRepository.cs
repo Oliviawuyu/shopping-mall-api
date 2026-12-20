@@ -42,8 +42,15 @@ public sealed class InMemoryOrderRepository : IOrderRepository
         return _orders.TryGetValue(orderId, out order!);
     }
 
-    public IReadOnlyList<Order> GetByUser(string username)
+    public IReadOnlyList<Order> GetPageByUser(string username, int page, int pageSize, out int totalItems)
     {
-        return _byUser.TryGetValue(username, out var list) ? list : [];
+        if (!_byUser.TryGetValue(username, out var list))
+        {
+            totalItems = 0;
+            return [];
+        }
+
+        totalItems = list.Count;
+        return Paging.TakePage(list.Reverse(), page, pageSize);   // 存放時由舊到新，反過來就是由新到舊
     }
 }

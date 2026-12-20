@@ -157,6 +157,7 @@ public sealed class OrderService
         }
         account.Balance = remaining;
 
+        // 訂單已存進 _orders；這裡另外記住「這把 Key 的回傳結果」，重送時由 Replay 直接回傳
         var response = OrderResponse.From(order, remaining);
         _idempotency.Save(user, idemKey, new IdempotencyRecord(requestHash, response, now));
         return new CreateOrderResult(response, false);
@@ -167,8 +168,8 @@ public sealed class OrderService
     /// <summary>使用者自己的訂單，由新到舊，分頁。使用者來自 token，不接受前端指定，所以看不到別人的。</summary>
     public PagedResponse<OrderListItemResponse> GetPage(string user, int page, int pageSize)
     {
-        var newestFirst = _orders.GetByUser(user).Reverse().ToList();
-        return PagedResponse<OrderListItemResponse>.From(newestFirst, page, pageSize, OrderListItemResponse.From);
+        var orders = _orders.GetPageByUser(user, page, pageSize, out var totalItems);
+        return PagedResponse<OrderListItemResponse>.From(orders, totalItems, page, pageSize, OrderListItemResponse.From);
     }
 
     // ────────────────────────────── 訂單詳細
@@ -229,7 +230,10 @@ public sealed class OrderService
         return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(canonical)));
     }
 
-    /// <summary>這把 Key 已經建過訂單：內容相同就回傳原訂單，內容不同則拒絕（409）。</summary>
+    /// <summary>
+    /// 重播：這把 Key 已經建過訂單，不再建單。
+    /// 內容相同就回傳上次的結果（true 代表是重送），內容不同則拒絕（409）。
+    /// </summary>
     private static CreateOrderResult Replay(IdempotencyRecord cached, string requestHash)
     {
         if (cached.RequestHash != requestHash) throw new IdempotencyConflictException();

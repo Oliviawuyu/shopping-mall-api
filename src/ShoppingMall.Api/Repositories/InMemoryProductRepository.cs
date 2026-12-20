@@ -23,9 +23,10 @@ public sealed class InMemoryProductRepository : IProductRepository
             StringComparer.Ordinal);
     }
 
-    public IReadOnlyList<Product> GetAll()
+    public IReadOnlyList<Product> GetPage(int page, int pageSize, out int totalItems)
     {
-        return _ordered;
+        totalItems = _ordered.Count;
+        return Paging.TakePage(_ordered, page, pageSize);
     }
 
     public bool TryGet(string productId, out Product product)

@@ -23,6 +23,11 @@ public sealed record IdempotencyRecord(string RequestHash, OrderResponse Respons
 ///   - 有紀錄、內容相同    → 不再建單，回傳原訂單（Idempotent-Replayed: true）
 ///   - 有紀錄、內容不同    → 409 IDEMPOTENCY_CONFLICT（同一個號碼不能下不同的單）
 ///
+/// 和訂單資料（InMemoryOrderRepository）的差別：兩者都在記憶體，但用途不同。
+///   - 訂單資料：模擬資料庫，用訂單編號或使用者查詢，供「我的訂單」使用，不會過期。
+///   - 這裡：記住「這把 Key 上次回傳了什麼」，只在建單時防重複使用，24 小時後過期（訂單仍然存在）。
+///   重送時直接回傳這裡的結果、不重查訂單，因為結果含「當時扣款後的餘額」，事後無法從訂單算回來。
+///
 /// 設計重點：
 ///   - 以「使用者 + Key」為範圍：不同使用者剛好用到同一把 Key，也不會拿到對方的訂單（避免洩漏他人資料）。
 ///   - 只記錄「成功建立」的訂單：失敗（如庫存不足）不記錄，使用者修正後可用同一把 Key 再送。
@@ -30,7 +35,8 @@ public sealed record IdempotencyRecord(string RequestHash, OrderResponse Respons
 ///   - 本類別本身不取鎖；「鎖外查一次、取得帳戶鎖後再查一次（double-check）」由 OrderService 負責。
 ///
 /// 註冊為 Singleton：整個應用程式共用同一份紀錄。資料在記憶體中，重啟即消失；
-/// 多台主機時需改放 Redis 等共用儲存，每台主機才看得到同一份紀錄。
+/// 多台主機時需改放 Redis 等共用儲存，每台主機才看得到同一份紀錄；
+/// 並在資料庫的訂單表對「使用者 + Key」加上唯一索引，即使紀錄遺失也不會建立第二張訂單。
 /// </summary>
 public sealed class IdempotencyStore
 {

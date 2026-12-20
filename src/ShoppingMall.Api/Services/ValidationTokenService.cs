@@ -97,7 +97,13 @@ public sealed class ValidationTokenService
             return false;
         }
 
-        // 先驗簽章（常數時間比較，避免時間差攻擊），通過後才解析 JSON
+        // 檢查有沒有被竄改：用金鑰對送來的內容重算一次簽章，和送來的簽章比對。
+        // 別人可以改內容（例如把價格改成 1 元），但沒有金鑰就算不出正確的簽章。
+        //
+        // FixedTimeEquals：不管哪裡不同都會全部比完，花的時間固定。
+        // 一般的比較遇到第一個不同就停止，攻擊者可以從時間長短推測前面猜對了幾個（時間差攻擊）。
+        //
+        // 簽章通過後才解析 JSON：先確認是自己發出的，才讀取內容。
         if (!CryptographicOperations.FixedTimeEquals(Sign(body), signature)) return false;
 
         TokenPayload? parsed;
@@ -116,11 +122,16 @@ public sealed class ValidationTokenService
             || _time.GetUtcNow().ToUnixTimeSeconds() >= parsed.ExpiresAt)
             return false;
 
-        // 明細比對：兩邊都依 productId、quantity 排序後逐列比較（請求的順序可以不同）
+        // 比對「這次要買的」和「當初檢核過的」商品、數量是否相同，避免檢核一份、下單另一份
+        // （例如檢核 iPhone × 1，下單時改成 × 5）。
+        // token 有簽章改不了，但請求另外帶的 items 可以改，而建單用的是 items，所以兩份要比對。
+        // SequenceEqual 會連順序一起比，所以兩邊先排序；商品相同、只是順序不同時仍算相同。
+        // requested：這次請求的明細
         var requested = items
             .Select(i => (Id: i?.ProductId ?? "", Qty: i?.Quantity ?? 0))
             .OrderBy(x => x.Id, StringComparer.Ordinal).ThenBy(x => x.Qty)
             .ToList();
+        // signed：token 裡記錄的明細
         var signed = parsed.Items
             .Select(i => (Id: i.ProductId, Qty: i.Quantity))
             .OrderBy(x => x.Id, StringComparer.Ordinal).ThenBy(x => x.Qty)
@@ -131,6 +142,7 @@ public sealed class ValidationTokenService
         return true;
     }
 
+    /// <summary>用只有後端知道的金鑰計算簽章（HMAC-SHA256）。內容或金鑰不同，結果就不同。</summary>
     private byte[] Sign(byte[] body)
     {
         return HMACSHA256.HashData(_keys.Value.ValidationHmacKey, body);
