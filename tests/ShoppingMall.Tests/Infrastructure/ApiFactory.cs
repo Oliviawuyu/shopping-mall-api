@@ -18,14 +18,24 @@ namespace ShoppingMall.Tests.Infrastructure;
 /// </summary>
 public class ApiFactory : WebApplicationFactory<Program>
 {
-    public static string NewKey(int bytes = 32) => Convert.ToBase64String(RandomNumberGenerator.GetBytes(bytes));
+    public static string NewKey(int bytes = 32)
+    {
+        return Convert.ToBase64String(RandomNumberGenerator.GetBytes(bytes));
+    }
 
-    protected virtual string EnvironmentName => "Testing";
+    protected virtual string EnvironmentName
+    {
+        get { return "Testing"; }
+    }
+
     protected virtual string? JwtKey { get; } = NewKey();
     protected virtual string? HmacKey { get; } = NewKey();
 
     /// <summary>一般測試把限流調得很高，避免誤觸；限流測試（RateLimitTests）再調低。</summary>
-    protected virtual int RateLimitPerMinute => 10_000;
+    protected virtual int RateLimitPerMinute
+    {
+        get { return 10_000; }
+    }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -56,10 +66,13 @@ public class ApiFactory : WebApplicationFactory<Program>
 /// <summary>以真正的 Kestrel 啟動（.NET 10 UseKestrel），用於驗證 Kestrel 的請求大小上限（413）。</summary>
 public sealed class KestrelApiFactory : ApiFactory
 {
-    public KestrelApiFactory() => UseKestrel(0);
+    public KestrelApiFactory()
+    {
+        UseKestrel(0);
+    }
 }
 
-/// <summary>測試專用端點：產生各種錯誤以驗證統一錯誤格式。</summary>
+/// <summary>測試專用端點：產生各種錯誤以驗證統一回應格式。</summary>
 [ApiController]
 [AllowAnonymous]   // 測試錯誤格式用，不需登入
 [Route("api/__test")]
@@ -68,18 +81,26 @@ public sealed class TestOnlyController : ControllerBase
     public const string SecretMessage = "internal secret /Users/someone/path";
 
     [HttpGet("throw")]
-    public IActionResult Throw() => throw new InvalidOperationException(SecretMessage);
+    public IActionResult Throw()
+    {
+        throw new InvalidOperationException(SecretMessage);
+    }
 
     [HttpGet("business")]
-    public IActionResult Business() => throw new BusinessException(
-    [
-        new ApiError("items[1].quantity", ErrorCodes.OutOfStock, "庫存不足"),
-        new ApiError("recipient.phone", ErrorCodes.InvalidRecipient, "手機格式不正確"),
-    ]);
+    public IActionResult Business()
+    {
+        throw new BusinessException(
+        [
+            new ApiError("items[1].quantity", ErrorCodes.OutOfStock, "庫存不足"),
+            new ApiError("recipient.phone", ErrorCodes.InvalidRecipient, "手機格式不正確"),
+        ]);
+    }
 
     [HttpPost("echo")]
-    [Consumes("application/json")]
-    public IActionResult Echo(EchoRequest request) => Ok(request);
+    public IActionResult Echo(EchoRequest request)
+    {
+        return Ok(request);
+    }
 }
 
 public sealed class EchoRequest

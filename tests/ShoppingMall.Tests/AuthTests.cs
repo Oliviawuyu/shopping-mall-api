@@ -25,17 +25,17 @@ public sealed class AuthTests(ApiFactory factory) : IClassFixture<ApiFactory>
     public async Task Login_WithCorrectPassword_ReturnsToken_ThatWorks()
     {
         var client = factory.CreateClient();
-        var res = await client.PostAsJsonAsync(Login, new { username = "demo", password = "Demo@1234" });
+        var res = await client.PostAsJsonAsync(Login, new { username = "demo", password = "Mall-demo-7391" });
 
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
-        var body = await res.Content.ReadFromJsonAsync<LoginResult>(Json);
+        var body = await res.ReadData<LoginResult>();
         Assert.NotNull(body);
         Assert.Equal("Bearer", body.TokenType);
         Assert.Equal(3600, body.ExpiresIn);
         Assert.Equal(new LoginUser("demo", "測試用戶"), body.User);
 
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", body.AccessToken);
-        var account = await client.GetFromJsonAsync<JsonElement>("/api/account");
+        var account = await client.GetData<JsonElement>("/api/account");
         Assert.Equal("demo", account.GetProperty("username").GetString());
         Assert.Equal(1_000_000m, account.GetProperty("availableBalance").GetDecimal());
     }
@@ -48,19 +48,19 @@ public sealed class AuthTests(ApiFactory factory) : IClassFixture<ApiFactory>
         var wrongPassword = await client.PostAsJsonAsync(Login, new { username = "demo", password = "nope" });
         var unknownUser = await client.PostAsJsonAsync(Login, new { username = "ghost-a", password = "nope" });
 
-        var a = await ProblemAssert.IsProblem(wrongPassword, 401, "INVALID_CREDENTIALS");
-        var b = await ProblemAssert.IsProblem(unknownUser, 401, "INVALID_CREDENTIALS");
-        Assert.Equal((a.Status, a.Code, a.Title, a.Detail), (b.Status, b.Code, b.Title, b.Detail));
+        var a = await ResponseAssert.IsError(wrongPassword, 401, "INVALID_CREDENTIALS");
+        var b = await ResponseAssert.IsError(unknownUser, 401, "INVALID_CREDENTIALS");
+        Assert.Equal((a.Code, a.ErrorCode, a.Message), (b.Code, b.ErrorCode, b.Message));
         Assert.Empty(a.Errors);
         Assert.Empty(b.Errors);
-        Assert.Equal("帳號或密碼錯誤", a.Title);
+        Assert.Equal("帳號或密碼錯誤", a.Message);
     }
 
     [Fact]
     public async Task MissingPassword_Returns400()
     {
         var res = await factory.CreateClient().PostAsJsonAsync(Login, new { username = "demo" });
-        var problem = await ProblemAssert.IsProblem(res, 400, "VALIDATION_FAILED");
+        var problem = await ResponseAssert.IsError(res, 400, "VALIDATION_FAILED");
         Assert.Equal(["password"], problem.Errors.Select(e => e.Field));
     }
 
@@ -71,7 +71,7 @@ public sealed class AuthTests(ApiFactory factory) : IClassFixture<ApiFactory>
     public async Task WithoutToken_Returns401(string url)
     {
         var res = await factory.CreateClient().GetAsync(url);
-        await ProblemAssert.IsProblem(res, 401, "UNAUTHORIZED");
+        await ResponseAssert.IsError(res, 401, "UNAUTHORIZED");
         Assert.Equal("Bearer", res.Headers.WwwAuthenticate.Single().Scheme);
     }
 
@@ -86,7 +86,7 @@ public sealed class AuthTests(ApiFactory factory) : IClassFixture<ApiFactory>
             past);
 
         var res = await GetWithToken("/api/products", service.Create("demo"));
-        await ProblemAssert.IsProblem(res, 401, "TOKEN_EXPIRED");
+        await ResponseAssert.IsError(res, 401, "TOKEN_EXPIRED");
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public sealed class AuthTests(ApiFactory factory) : IClassFixture<ApiFactory>
         // 把 payload 的 sub 改成 poor，簽章不變 → 簽章驗證失敗
         var payload = Base64Url(Encoding.UTF8.GetString(FromBase64Url(parts[1])).Replace("\"demo\"", "\"poor\""));
         var res = await GetWithToken("/api/account", $"{parts[0]}.{payload}.{parts[2]}");
-        await ProblemAssert.IsProblem(res, 401, "UNAUTHORIZED");
+        await ResponseAssert.IsError(res, 401, "UNAUTHORIZED");
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public sealed class AuthTests(ApiFactory factory) : IClassFixture<ApiFactory>
         var header = Base64Url("""{"alg":"none","typ":"JWT"}""");
         var payload = Base64Url($$"""{"sub":"demo","iss":"ShoppingMall.Api","aud":"ShoppingMall.Web","exp":{{DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()}}}""");
         var res = await GetWithToken("/api/account", $"{header}.{payload}.");
-        await ProblemAssert.IsProblem(res, 401, "UNAUTHORIZED");
+        await ResponseAssert.IsError(res, 401, "UNAUTHORIZED");
     }
 
     [Fact]
@@ -116,13 +116,13 @@ public sealed class AuthTests(ApiFactory factory) : IClassFixture<ApiFactory>
         var forged = new JwtTokenService(
             factory.Services.GetRequiredService<IOptions<JwtSettings>>(), otherKeys, TimeProvider.System);
         var res = await GetWithToken("/api/account", forged.Create("demo"));
-        await ProblemAssert.IsProblem(res, 401, "UNAUTHORIZED");
+        await ResponseAssert.IsError(res, 401, "UNAUTHORIZED");
     }
 
     [Fact]
     public async Task Account_UsesUserFromToken()
     {
-        var account = await factory.CreateAuthenticatedClient("poor").GetFromJsonAsync<JsonElement>("/api/account");
+        var account = await factory.CreateAuthenticatedClient("poor").GetData<JsonElement>("/api/account");
         Assert.Equal("poor", account.GetProperty("username").GetString());
         Assert.Equal(1_000m, account.GetProperty("availableBalance").GetDecimal());
         Assert.Equal("TWD", account.GetProperty("currency").GetString());
@@ -135,8 +135,10 @@ public sealed class AuthTests(ApiFactory factory) : IClassFixture<ApiFactory>
         return await factory.CreateClient().SendAsync(req);
     }
 
-    private static string Base64Url(string s) =>
-        Convert.ToBase64String(Encoding.UTF8.GetBytes(s)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    private static string Base64Url(string s)
+    {
+        return Convert.ToBase64String(Encoding.UTF8.GetBytes(s)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    }
 
     private static byte[] FromBase64Url(string s)
     {
@@ -149,7 +151,7 @@ public sealed class AuthTests(ApiFactory factory) : IClassFixture<ApiFactory>
 public sealed class LoginLockoutTests
 {
     [Theory]
-    [InlineData("poor", "Poor@1234")]       // 存在的帳號
+    [InlineData("poor", "Mall-poor-7391")]       // 存在的帳號
     [InlineData("ghost-b", "whatever")]    // 不存在的帳號也套用相同規則（避免從 429 判斷帳號是否存在）
     public async Task FiveFailures_LockAccount_EvenForCorrectPassword(string username, string correctPassword)
     {
@@ -159,11 +161,11 @@ public sealed class LoginLockoutTests
         for (var i = 1; i <= LoginAttemptTracker.MaxFailures; i++)
         {
             var res = await client.PostAsJsonAsync("/api/auth/login", new { username, password = "wrong" });
-            await ProblemAssert.IsProblem(res, 401, "INVALID_CREDENTIALS");
+            await ResponseAssert.IsError(res, 401, "INVALID_CREDENTIALS");
         }
 
         var locked = await client.PostAsJsonAsync("/api/auth/login", new { username, password = correctPassword });
-        await ProblemAssert.IsProblem(locked, 429, "ACCOUNT_LOCKED");
+        await ResponseAssert.IsError(locked, 429, "ACCOUNT_LOCKED");
     }
 
     [Fact]
@@ -211,14 +213,17 @@ public sealed class PasswordHasherTests
     [InlineData("not-a-hash")]
     [InlineData("$2a$12$tooshort")]
     [InlineData("PBKDF2-SHA256$600000$AAAA$AAAA")]
-    public void MalformedHash_IsRejected(string encoded) => Assert.False(PasswordHasher.Verify("x", encoded));
+    public void MalformedHash_IsRejected(string encoded)
+    {
+        Assert.False(PasswordHasher.Verify("x", encoded));
+    }
 
     [Fact]
     public void SeedUsers_MatchDocumentedPasswords()
     {
         var users = ShoppingMall.Api.Infrastructure.SeedData.Users().ToDictionary(u => u.Username);
-        Assert.True(PasswordHasher.Verify("Demo@1234", users["demo"].PasswordHash));
-        Assert.True(PasswordHasher.Verify("Poor@1234", users["poor"].PasswordHash));
+        Assert.True(PasswordHasher.Verify("Mall-demo-7391", users["demo"].PasswordHash));
+        Assert.True(PasswordHasher.Verify("Mall-poor-7391", users["poor"].PasswordHash));
     }
 }
 

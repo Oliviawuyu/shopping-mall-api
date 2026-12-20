@@ -99,6 +99,9 @@ public sealed class KeyedLock
 
     private sealed class MultiReleaser(List<IAsyncDisposable> held) : IAsyncDisposable
     {
-        public ValueTask DisposeAsync() => ReleaseAllAsync(held);
+        public ValueTask DisposeAsync()
+        {
+            return ReleaseAllAsync(held);
+        }
     }
 }

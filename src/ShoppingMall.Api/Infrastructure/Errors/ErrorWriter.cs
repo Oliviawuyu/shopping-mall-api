@@ -1,33 +1,33 @@
-using Microsoft.AspNetCore.Mvc;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Unicode;
+using ShoppingMall.Api.Dtos;
 
 namespace ShoppingMall.Api.Infrastructure.Errors;
 
 /// <summary>
-/// 自己產生的錯誤回應（JWT 401、限流 429、例外）一律經由這裡輸出，確保格式一致。
+/// 所有錯誤回應（例外、未登入 401、限流 429、框架的 404／405／415…）都經由這裡輸出，確保格式一致。
 /// </summary>
 public static class ErrorWriter
 {
-    public static ProblemDetails Create(
-        HttpContext http, int status, string code, string? detail = null, IReadOnlyList<ApiError>? errors = null)
+    /// <summary>中文直接輸出（不轉成 \uXXXX）；&lt; &gt; &amp; ' 等 HTML 敏感字元仍會跳脫。</summary>
+    public static readonly JavaScriptEncoder Encoder = JavaScriptEncoder.Create(UnicodeRanges.All);
+
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { Encoder = Encoder };
+
+    /// <summary>產生失敗的回應內容。失敗時沒有 data，所以型別用 object。</summary>
+    public static ResponseData<object> Create(
+        HttpContext http, int status, string errorCode, IReadOnlyList<ApiError>? errors = null)
     {
-        var pd = new ProblemDetails
-        {
-            Status = status,
-            Title = ErrorCodes.Title(code),
-            Detail = detail,
-        };
-        pd.Extensions[ProblemDetailsSetup.CodeKey] = code;
-        pd.Extensions[ProblemDetailsSetup.ErrorsKey] = errors ?? [];
-        ProblemDetailsSetup.Apply(http, pd);
-        return pd;
+        return new ResponseData<object>(
+            status, ErrorCodes.Message(errorCode), errorCode, errors ?? [], http.TraceIdentifier);
     }
 
-    public static async Task WriteAsync(
-        HttpContext http, int status, string code, string? detail = null, IReadOnlyList<ApiError>? errors = null)
+    public static Task WriteAsync(
+        HttpContext http, int status, string errorCode, IReadOnlyList<ApiError>? errors = null)
     {
         http.Response.StatusCode = status;
-        var pd = Create(http, status, code, detail, errors);
-        var service = http.RequestServices.GetRequiredService<IProblemDetailsService>();
-        await service.WriteAsync(new ProblemDetailsContext { HttpContext = http, ProblemDetails = pd });
+        return http.Response.WriteAsJsonAsync(
+            Create(http, status, errorCode, errors), JsonOptions, http.RequestAborted);
     }
 }

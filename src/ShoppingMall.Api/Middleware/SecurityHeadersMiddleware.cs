@@ -5,8 +5,15 @@ namespace ShoppingMall.Api.Middleware;
 /// 這些標頭不影響 API 的功能，而是告訴瀏覽器「處理這個回應時要遵守哪些限制」，
 /// 用來降低 XSS、點擊劫持（Clickjacking）、資料外洩等風險。
 /// </summary>
-public sealed class SecurityHeadersMiddleware(RequestDelegate next)
+public sealed class SecurityHeadersMiddleware
 {
+    private readonly RequestDelegate _next;
+
+    public SecurityHeadersMiddleware(RequestDelegate next)
+    {
+        _next = next;
+    }
+
     public Task InvokeAsync(HttpContext ctx)
     {
         // 為什麼用 OnStarting，而不是在這裡直接寫入標頭？
@@ -51,6 +58,6 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
         });
 
         // 先登記好 OnStarting，再把請求交給下一個中介層處理
-        return next(ctx);
+        return _next(ctx);
     }
 }

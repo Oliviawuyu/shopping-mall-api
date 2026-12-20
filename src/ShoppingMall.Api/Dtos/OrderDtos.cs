@@ -28,12 +28,23 @@ public sealed record CreateOrderRequest(
 
 public sealed record OrderLineResponse(string ProductId, string Name, int Quantity, decimal UnitPrice, decimal LineAmount)
 {
-    public static OrderLineResponse From(OrderItem i) => new(i.ProductId, i.ProductName, i.Quantity, i.UnitPrice, i.LineAmount);
+    public static OrderLineResponse From(OrderItem item)
+    {
+        return new OrderLineResponse(
+            item.ProductId,
+            item.ProductName,
+            item.Quantity,
+            item.UnitPrice,
+            item.LineAmount);
+    }
 }
 
 public sealed record RecipientResponse(string Name, string Phone, string Address)
 {
-    public static RecipientResponse From(Recipient r) => new(r.Name, r.Phone, r.Address);
+    public static RecipientResponse From(Recipient recipient)
+    {
+        return new RecipientResponse(recipient.Name, recipient.Phone, recipient.Address);
+    }
 }
 
 public sealed record OrderSummary(
@@ -58,8 +69,33 @@ public sealed record OrderResponse(
     string Remark,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? RemainingBalance = null)
 {
-    public static OrderResponse From(Order o, decimal? remainingBalance = null) => new(
-        o.OrderId, o.Status, o.CreatedAt.UtcDateTime,
-        o.Items.Select(OrderLineResponse.From).ToList(),
-        o.TotalAmount, RecipientResponse.From(o.Recipient), o.Remark, remainingBalance);
+    public static OrderResponse From(Order order, decimal? remainingBalance = null)
+    {
+        return new OrderResponse(
+            order.OrderId,
+            order.Status,
+            order.CreatedAt.UtcDateTime,
+            order.Items.Select(item => OrderLineResponse.From(item)).ToList(),
+            order.TotalAmount,
+            RecipientResponse.From(order.Recipient),
+            order.Remark,
+            remainingBalance);
+    }
+}
+
+/// <summary>「我的訂單」清單的一列。含收件資料（個資），只會回傳給訂單本人；商品明細要再查訂單詳細。</summary>
+public sealed record OrderListItemResponse(
+    string OrderId, DateTime CreatedAt, int TotalQuantity, decimal TotalAmount, OrderStatus Status,
+    RecipientResponse Recipient)
+{
+    public static OrderListItemResponse From(Order order)
+    {
+        return new OrderListItemResponse(
+            order.OrderId,
+            order.CreatedAt.UtcDateTime,
+            order.Items.Sum(item => item.Quantity),
+            order.TotalAmount,
+            order.Status,
+            RecipientResponse.From(order.Recipient));
+    }
 }

@@ -131,9 +131,20 @@ public sealed class StartupTests
 {
     private sealed class KeyFactory(string? jwt, string? hmac, string environment) : ApiFactory
     {
-        protected override string EnvironmentName => environment;
-        protected override string? JwtKey => jwt;
-        protected override string? HmacKey => hmac;
+        protected override string EnvironmentName
+        {
+            get { return environment; }
+        }
+
+        protected override string? JwtKey
+        {
+            get { return jwt; }
+        }
+
+        protected override string? HmacKey
+        {
+            get { return hmac; }
+        }
     }
 
     [Theory]
@@ -197,6 +208,8 @@ public sealed class SeedAndRepositoryTests
     [InlineData("Recipient.Name", "recipient.name")]
     [InlineData("$", null)]
     [InlineData("", null)]
-    public void ModelStateKey_IsNormalized(string key, string? expected) =>
+    public void ModelStateKey_IsNormalized(string key, string? expected)
+    {
         Assert.Equal(expected, ModelStateErrors.ToFieldName(key));
+    }
 }

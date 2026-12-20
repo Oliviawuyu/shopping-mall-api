@@ -34,8 +34,17 @@ public sealed record TokenPayload(
 /// 格式：Base64Url(payload JSON) + "." + Base64Url(HMAC-SHA256(payload))。
 /// 無狀態：伺服器不儲存發出的 token，靠簽章確認沒被竄改。金鑰與 JWT 分開。
 /// </summary>
-public sealed class ValidationTokenService(IOptions<SecretKeys> keys, TimeProvider time)
+public sealed class ValidationTokenService
 {
+    private readonly IOptions<SecretKeys> _keys;
+    private readonly TimeProvider _time;
+
+    public ValidationTokenService(IOptions<SecretKeys> keys, TimeProvider time)
+    {
+        _keys = keys;
+        _time = time;
+    }
+
     public const int CurrentVersion = 1;
     public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
     private const int MaxTokenLength = 4096;
@@ -43,12 +52,15 @@ public sealed class ValidationTokenService(IOptions<SecretKeys> keys, TimeProvid
     private static readonly JsonSerializerOptions Json = new();
 
     /// <summary>價格以固定格式序列化，避免 36900 與 36900.00 被視為不同。</summary>
-    public static string FormatPrice(decimal price) => price.ToString("0.##", CultureInfo.InvariantCulture);
+    public static string FormatPrice(decimal price)
+    {
+        return price.ToString("0.##", CultureInfo.InvariantCulture);
+    }
 
     public (string Token, DateTimeOffset ExpiresAt) Issue(string user, IReadOnlyList<ValidatedLine> lines)
     {
         // 去掉毫秒，讓回應的 expiresAt 與 token 內的 exp 完全一致
-        var expiresAt = DateTimeOffset.FromUnixTimeSeconds((time.GetUtcNow() + Lifetime).ToUnixTimeSeconds());
+        var expiresAt = DateTimeOffset.FromUnixTimeSeconds((_time.GetUtcNow() + Lifetime).ToUnixTimeSeconds());
         var payload = new TokenPayload(
             CurrentVersion,
             user,
@@ -101,7 +113,7 @@ public sealed class ValidationTokenService(IOptions<SecretKeys> keys, TimeProvid
         if (parsed is null || parsed.Items is null
             || parsed.Version != CurrentVersion
             || !string.Equals(parsed.User, user, StringComparison.Ordinal)
-            || time.GetUtcNow().ToUnixTimeSeconds() >= parsed.ExpiresAt)
+            || _time.GetUtcNow().ToUnixTimeSeconds() >= parsed.ExpiresAt)
             return false;
 
         // 明細比對：兩邊都依 productId、quantity 排序後逐列比較（請求的順序可以不同）
@@ -119,5 +131,8 @@ public sealed class ValidationTokenService(IOptions<SecretKeys> keys, TimeProvid
         return true;
     }
 
-    private byte[] Sign(byte[] body) => HMACSHA256.HashData(keys.Value.ValidationHmacKey, body);
+    private byte[] Sign(byte[] body)
+    {
+        return HMACSHA256.HashData(_keys.Value.ValidationHmacKey, body);
+    }
 }

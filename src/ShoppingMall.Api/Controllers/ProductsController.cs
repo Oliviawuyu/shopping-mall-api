@@ -5,8 +5,15 @@ using ShoppingMall.Api.Repositories;
 namespace ShoppingMall.Api.Controllers;
 
 [Route("api/products")]
-public sealed class ProductsController(IProductRepository products) : ApiControllerBase
+public sealed class ProductsController : ApiControllerBase
 {
+    private readonly IProductRepository _products;
+
+    public ProductsController(IProductRepository products)
+    {
+        _products = products;
+    }
+
     public const int DefaultPageSize = 9;   // 前端 3×3 格狀
     public const int MaxPageSize = 50;      // 上限：避免一次要求大量資料拖慢伺服器
 
@@ -18,11 +25,12 @@ public sealed class ProductsController(IProductRepository products) : ApiControl
     /// 參數不合理時「調整成合理的值」而不是回錯誤：分頁參數常來自網址，寬鬆處理對使用者較友善。
     /// </summary>
     [HttpGet]
-    public PagedResponse<ProductResponse> GetPage([FromQuery] int page = 1, [FromQuery] int pageSize = DefaultPageSize)
+    public ResponseData<PagedResponse<ProductResponse>> GetPage([FromQuery] int page = 1, [FromQuery] int pageSize = DefaultPageSize)
     {
         page = Math.Max(1, page);
         pageSize = pageSize < 1 ? DefaultPageSize : Math.Min(pageSize, MaxPageSize);
 
-        return PagedResponse<ProductResponse>.From(products.GetAll(), page, pageSize, ProductResponse.From);
+        var result = PagedResponse<ProductResponse>.From(_products.GetAll(), page, pageSize, ProductResponse.From);
+        return new ResponseData<PagedResponse<ProductResponse>>(result);
     }
 }

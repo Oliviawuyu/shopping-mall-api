@@ -19,19 +19,33 @@ public sealed class JwtSettings
 }
 
 /// <summary>簽發 Access Token。只放必要 claim（sub、jti、iat、exp），不放敏感資料。</summary>
-public sealed class JwtTokenService(IOptions<JwtSettings> settings, IOptions<SecretKeys> keys, TimeProvider time)
+public sealed class JwtTokenService
 {
+    private readonly IOptions<JwtSettings> _settings;
+    private readonly IOptions<SecretKeys> _keys;
+    private readonly TimeProvider _time;
+
+    public JwtTokenService(IOptions<JwtSettings> settings, IOptions<SecretKeys> keys, TimeProvider time)
+    {
+        _settings = settings;
+        _keys = keys;
+        _time = time;
+    }
+
     private readonly JsonWebTokenHandler _handler = new();
 
-    public int ExpiresInSeconds => settings.Value.AccessTokenMinutes * 60;
+    public int ExpiresInSeconds
+    {
+        get { return _settings.Value.AccessTokenMinutes * 60; }
+    }
 
     public string Create(string username)
     {
-        var now = time.GetUtcNow().UtcDateTime;
+        var now = _time.GetUtcNow().UtcDateTime;
         return _handler.CreateToken(new SecurityTokenDescriptor
         {
-            Issuer = settings.Value.Issuer,
-            Audience = settings.Value.Audience,
+            Issuer = _settings.Value.Issuer,
+            Audience = _settings.Value.Audience,
             Subject = new ClaimsIdentity(
             [
                 new Claim(JwtRegisteredClaimNames.Sub, username),
@@ -39,9 +53,9 @@ public sealed class JwtTokenService(IOptions<JwtSettings> settings, IOptions<Sec
             ]),
             IssuedAt = now,
             NotBefore = now,
-            Expires = now.AddMinutes(settings.Value.AccessTokenMinutes),
+            Expires = now.AddMinutes(_settings.Value.AccessTokenMinutes),
             SigningCredentials = new SigningCredentials(
-                new SymmetricSecurityKey(keys.Value.JwtKey), SecurityAlgorithms.HmacSha256),
+                new SymmetricSecurityKey(_keys.Value.JwtKey), SecurityAlgorithms.HmacSha256),
         });
     }
 }
@@ -80,7 +94,7 @@ public static class JwtSetup
                 };
                 o.Events = new JwtBearerEvents
                 {
-                    // 預設 401 沒有 body，改成統一錯誤格式；過期與其他錯誤分開，前端可據以提示
+                    // 預設 401 沒有 body，改成統一回應格式；過期與其他錯誤分開，前端可據以提示
                     OnChallenge = async ctx =>
                     {
                         ctx.HandleResponse();

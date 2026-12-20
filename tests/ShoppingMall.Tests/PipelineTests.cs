@@ -19,7 +19,7 @@ public sealed class PipelineTests(ApiFactory factory) : IClassFixture<ApiFactory
         var res = await _client.SendAsync(req);
 
         Assert.Equal("abc-12345678", res.Headers.GetValues("X-Correlation-Id").Single());
-        var problem = await ProblemAssert.IsProblem(res, 404, "NOT_FOUND");
+        var problem = await ResponseAssert.IsError(res, 404, "NOT_FOUND");
         Assert.Equal("abc-12345678", problem.TraceId);
     }
 

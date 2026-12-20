@@ -6,8 +6,17 @@ namespace ShoppingMall.Api.Middleware;
 /// 每個請求一個 CorrelationId，寫入 TraceIdentifier（錯誤回應的 traceId）、回應標頭與日誌 scope。
 /// 前端傳入的值只接受英數與 '-'（8～64 字），否則改用新值，防止 Log Injection。
 /// </summary>
-public sealed class CorrelationIdMiddleware(RequestDelegate next, ILogger<CorrelationIdMiddleware> logger)
+public sealed class CorrelationIdMiddleware
 {
+    private readonly RequestDelegate _next;
+    private readonly ILogger<CorrelationIdMiddleware> _logger;
+
+    public CorrelationIdMiddleware(RequestDelegate next, ILogger<CorrelationIdMiddleware> logger)
+    {
+        _next = next;
+        _logger = logger;
+    }
+
     public const string HeaderName = "X-Correlation-Id";
 
     // 白名單：只允許英數與 '-'，長度 8～64。static 只建立一次，Compiled 讓比對更快
@@ -27,9 +36,9 @@ public sealed class CorrelationIdMiddleware(RequestDelegate next, ILogger<Correl
             return Task.CompletedTask;
         });
 
-        using (logger.BeginScope(new Dictionary<string, object> { ["CorrelationId"] = id }))
+        using (_logger.BeginScope("CorrelationId:{CorrelationId}", id))
         {
-            await next(ctx);
+            await _next(ctx);
         }
     }
 }

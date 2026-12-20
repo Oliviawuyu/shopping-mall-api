@@ -8,13 +8,22 @@ using ShoppingMall.Api.Services;
 namespace ShoppingMall.Api.Controllers;
 
 [Route("api/auth")]
-[Consumes("application/json")]
-public sealed class AuthController(AuthService auth) : ApiControllerBase
+public sealed class AuthController : ApiControllerBase
 {
+    private readonly AuthService _auth;
+
+    public AuthController(AuthService auth)
+    {
+        _auth = auth;
+    }
+
     /// <summary>登入。失敗一律回 401 INVALID_CREDENTIALS；連續失敗 5 次鎖定 5 分鐘，期間回 429 ACCOUNT_LOCKED。</summary>
     [HttpPost("login")]
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitSetup.Login)]
-    [ProducesResponseType<LoginResponse>(StatusCodes.Status200OK)]
-    public ActionResult<LoginResponse> Login(LoginRequest request) => auth.Login(request);
+    public ResponseData<LoginResponse> Login(LoginRequest request)
+    {
+        var login = _auth.Login(request);
+        return new ResponseData<LoginResponse>(login);
+    }
 }

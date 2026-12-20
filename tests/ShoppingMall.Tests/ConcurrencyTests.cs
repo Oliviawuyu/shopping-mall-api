@@ -35,12 +35,24 @@ public sealed class ConcurrencyFactory : ApiFactory
         });
     }
 
-    public static string User(int i) => $"u{i:D2}";
-
-    private static Product P(string id, decimal price, int stock) => new()
+    public static string User(int i)
     {
-        ProductId = id, Name = id, Series = "Test", Description = "", Price = price, Stock = stock, Status = ProductStatus.Active,
-    };
+        return $"u{i:D2}";
+    }
+
+    private static Product P(string id, decimal price, int stock)
+    {
+        return new Product
+        {
+            ProductId = id,
+            Name = id,
+            Series = "Test",
+            Description = "",
+            Price = price,
+            Stock = stock,
+            Status = ProductStatus.Active,
+        };
+    }
 }
 
 /// <summary>
@@ -55,14 +67,25 @@ public sealed class ConcurrencyTests : IAsyncDisposable
 
     private readonly ConcurrencyFactory _factory = new();
 
-    public ValueTask DisposeAsync() => _factory.DisposeAsync();
+    public ValueTask DisposeAsync()
+    {
+        return _factory.DisposeAsync();
+    }
 
-    private T Get<T>() where T : notnull => _factory.Services.GetRequiredService<T>();
+    private T Get<T>() where T : notnull
+    {
+        return _factory.Services.GetRequiredService<T>();
+    }
 
-    private OrderService NewService() => _factory.Services.CreateScope().ServiceProvider.GetRequiredService<OrderService>();
+    private OrderService NewService()
+    {
+        return _factory.Services.CreateScope().ServiceProvider.GetRequiredService<OrderService>();
+    }
 
-    private static List<OrderItemRequest?> Items(params (string Id, int Qty)[] items) =>
-        items.Select(i => (OrderItemRequest?)new OrderItemRequest(i.Id, i.Qty)).ToList();
+    private static List<OrderItemRequest?> Items(params (string Id, int Qty)[] items)
+    {
+        return items.Select(i => (OrderItemRequest?)new OrderItemRequest(i.Id, i.Qty)).ToList();
+    }
 
     private async Task<CreateOrderRequest> Prepare(string user, List<OrderItemRequest?> items)
     {

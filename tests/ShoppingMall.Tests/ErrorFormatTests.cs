@@ -16,23 +16,23 @@ public sealed class ErrorFormatTests(ApiFactory factory) : IClassFixture<ApiFact
     public async Task UnknownRoute_Returns404_NotFound()
     {
         var res = await _client.GetAsync("/api/does-not-exist");
-        var problem = await ProblemAssert.IsProblem(res, 404, "NOT_FOUND");
+        var problem = await ResponseAssert.IsError(res, 404, "NOT_FOUND");
         Assert.Empty(problem.Errors);
     }
 
     [Fact]
-    public async Task UnknownRoute_WithHtmlAccept_StillReturnsProblemJson()
+    public async Task UnknownRoute_WithHtmlAccept_StillReturnsJson()
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, "/api/does-not-exist");
         req.Headers.Accept.ParseAdd("text/html");
-        await ProblemAssert.IsProblem(await _client.SendAsync(req), 404, "NOT_FOUND");
+        await ResponseAssert.IsError(await _client.SendAsync(req), 404, "NOT_FOUND");
     }
 
     [Fact]
     public async Task WrongMethod_Returns405_MethodNotAllowed()
     {
         var res = await _client.PostJsonText("/api/__test/throw", "{}");
-        await ProblemAssert.IsProblem(res, 405, "METHOD_NOT_ALLOWED");
+        await ResponseAssert.IsError(res, 405, "METHOD_NOT_ALLOWED");
     }
 
     [Fact]
@@ -42,7 +42,7 @@ public sealed class ErrorFormatTests(ApiFactory factory) : IClassFixture<ApiFact
         req.Headers.Add("Origin", "http://localhost:4200");
         var res = await _client.SendAsync(req);
 
-        await ProblemAssert.IsProblem(res, 500, "INTERNAL_ERROR");
+        await ResponseAssert.IsError(res, 500, "INTERNAL_ERROR");
         var body = await res.Content.ReadAsStringAsync();
         Assert.DoesNotContain("internal secret", body);
         Assert.DoesNotContain("InvalidOperationException", body);
@@ -57,7 +57,7 @@ public sealed class ErrorFormatTests(ApiFactory factory) : IClassFixture<ApiFact
     public async Task BusinessException_Returns422_WithAllErrors()
     {
         var res = await _client.GetAsync("/api/__test/business");
-        var problem = await ProblemAssert.IsProblem(res, 422, "ORDER_VALIDATION_FAILED");
+        var problem = await ResponseAssert.IsError(res, 422, "ORDER_VALIDATION_FAILED");
         Assert.Equal(["items[1].quantity", "recipient.phone"], problem.Errors.Select(e => e.Field));
         Assert.Equal(["OUT_OF_STOCK", "INVALID_RECIPIENT"], problem.Errors.Select(e => e.Code));
     }
@@ -68,7 +68,7 @@ public sealed class ErrorFormatTests(ApiFactory factory) : IClassFixture<ApiFact
     public async Task NonJsonContentType_Returns415(string contentType)
     {
         var res = await _client.PostAsync(Echo, new StringContent(ValidBody, Encoding.UTF8, contentType));
-        await ProblemAssert.IsProblem(res, 415, "UNSUPPORTED_MEDIA_TYPE");
+        await ResponseAssert.IsError(res, 415, "UNSUPPORTED_MEDIA_TYPE");
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public sealed class ErrorFormatTests(ApiFactory factory) : IClassFixture<ApiFact
     public async Task MalformedJson_Returns400_WithNormalizedFields(string json, string? expectedField)
     {
         var res = await _client.PostJsonText(Echo, json);
-        var problem = await ProblemAssert.IsProblem(res, 400, "VALIDATION_FAILED");
+        var problem = await ResponseAssert.IsError(res, 400, "VALIDATION_FAILED");
 
         Assert.NotEmpty(problem.Errors);
         Assert.All(problem.Errors, e =>
@@ -108,7 +108,7 @@ public sealed class ErrorFormatTests(ApiFactory factory) : IClassFixture<ApiFact
     public async Task MissingRequiredItems_And_LongRemark_Return400_WithCamelCaseFields()
     {
         var json = $$"""{"name":"x","remark":"{{new string('a', 201)}}"}""";
-        var problem = await ProblemAssert.IsProblem(await _client.PostJsonText(Echo, json), 400, "VALIDATION_FAILED");
+        var problem = await ResponseAssert.IsError(await _client.PostJsonText(Echo, json), 400, "VALIDATION_FAILED");
         Assert.Equal(["items", "remark"], problem.Errors.Select(e => e.Field).Order());
     }
 
@@ -133,6 +133,6 @@ public sealed class PayloadLimitTests(KestrelApiFactory factory) : IClassFixture
         var json = $$"""{"items":[],"name":"x","remark":"{{new string('a', 11 * 1024)}}"}""";
 
         var res = await client.PostJsonText("/api/__test/echo", json);
-        await ProblemAssert.IsProblem(res, 413, "PAYLOAD_TOO_LARGE");
+        await ResponseAssert.IsError(res, 413, "PAYLOAD_TOO_LARGE");
     }
 }

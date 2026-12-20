@@ -13,8 +13,10 @@ public sealed class ProductsTests(ApiFactory factory) : IClassFixture<ApiFactory
     private sealed record ProductDto(string ProductId, string Name, string Series, decimal Price, int Stock, string Status);
     private sealed record PageDto(List<ProductDto> Items, int Page, int PageSize, int TotalItems, int TotalPages);
 
-    private async Task<PageDto> GetPage(string query = "") =>
-        (await factory.CreateAuthenticatedClient().GetFromJsonAsync<PageDto>($"/api/products{query}", Json))!;
+    private async Task<PageDto> GetPage(string query = "")
+    {
+        return (await factory.CreateAuthenticatedClient().GetData<PageDto>($"/api/products{query}"))!;
+    }
 
     [Fact]
     public async Task Default_ReturnsFirstNineProducts_WithPagingInfo()
@@ -67,17 +69,17 @@ public sealed class ProductsTests(ApiFactory factory) : IClassFixture<ApiFactory
     public async Task NonIntegerParameters_Return400(string query, string field)
     {
         var res = await factory.CreateAuthenticatedClient().GetAsync($"/api/products{query}");
-        var problem = await ProblemAssert.IsProblem(res, 400, ErrorCodes.ValidationFailed);
+        var problem = await ResponseAssert.IsError(res, 400, ErrorCodes.ValidationFailed);
         Assert.Contains(problem.Errors, e => e.Field == field);
     }
 
     [Fact]
     public async Task Items_HaveNoDescription_AndShowStatus()
     {
-        var raw = await factory.CreateAuthenticatedClient().GetStringAsync("/api/products?pageSize=50");
-        Assert.DoesNotContain("description", raw);
+        var res = await factory.CreateAuthenticatedClient().GetAsync("/api/products?pageSize=50");
+        Assert.DoesNotContain("description", await res.Content.ReadAsStringAsync());
 
-        var items = JsonSerializer.Deserialize<PageDto>(raw, Json)!.Items;
+        var items = (await res.ReadData<PageDto>()).Items;
         Assert.Equal("DISCONTINUED", items.Single(p => p.ProductId == "IP13-128-OLD").Status);
         Assert.Equal(0, items.Single(p => p.ProductId == "MBP14-M4M-SBK").Stock);   // 缺貨但仍在販售
         Assert.Equal(27, items.Count);

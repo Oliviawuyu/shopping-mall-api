@@ -23,9 +23,15 @@ public sealed class OrderApiTests : IAsyncDisposable
     private readonly ApiFactory _factory = new();
     private readonly HttpClient _demo;
 
-    public OrderApiTests() => _demo = _factory.CreateAuthenticatedClient("demo");
+    public OrderApiTests()
+    {
+        _demo = _factory.CreateAuthenticatedClient("demo");
+    }
 
-    public ValueTask DisposeAsync() => _factory.DisposeAsync();
+    public ValueTask DisposeAsync()
+    {
+        return _factory.DisposeAsync();
+    }
 
     // ───────────── 正常流程
 
@@ -57,12 +63,11 @@ public sealed class OrderApiTests : IAsyncDisposable
             Guid.NewGuid().ToString());
 
         Assert.Equal(HttpStatusCode.Created, res.StatusCode);
-        var order = (await res.Content.ReadFromJsonAsync<OrderDto>(Json))!;
+        var order = await res.ReadData<OrderDto>();
         Assert.Matches(@"^ORD-\d{8}-\d{6}$", order.OrderId);
         Assert.Equal("CREATED", order.Status);
         Assert.Equal(98700, order.TotalAmount);
         Assert.Equal(901_300, order.RemainingBalance);
-        Assert.Equal($"/api/orders/{order.OrderId}", res.Headers.Location?.AbsolutePath);
         Assert.False(res.Headers.Contains("Idempotent-Replayed"));
 
         Assert.Equal(901_300, await _demo.Balance());
@@ -75,7 +80,7 @@ public sealed class OrderApiTests : IAsyncDisposable
         Assert.Equal("no-store", detail.Headers.CacheControl?.ToString());
         var raw = await detail.Content.ReadAsStringAsync();
         Assert.DoesNotContain("remainingBalance", raw);
-        Assert.Equivalent(order with { RemainingBalance = null }, JsonSerializer.Deserialize<OrderDto>(raw, Json), strict: true);
+        Assert.Equivalent(order with { RemainingBalance = null }, await detail.ReadData<OrderDto>(), strict: true);
     }
 
     [Fact]
@@ -107,7 +112,7 @@ public sealed class OrderApiTests : IAsyncDisposable
 
         Assert.Equal(HttpStatusCode.Created, res.StatusCode);
         Assert.Equal("true", res.Headers.GetValues("Idempotent-Replayed").Single());
-        Assert.Equivalent(first, await res.Content.ReadFromJsonAsync<OrderDto>(Json), strict: true);
+        Assert.Equivalent(first, await res.ReadData<OrderDto>(), strict: true);
         Assert.Equal(1_000_000 - 36900, await _demo.Balance());
         Assert.Equal(49, await _demo.Stock(Blk));
     }
@@ -121,7 +126,7 @@ public sealed class OrderApiTests : IAsyncDisposable
         var other = Order((Blk, 2));
         var res = await _demo.Create(other with { ValidationToken = (await _demo.ValidateOk(other)).ValidationToken }, key);
 
-        await ProblemAssert.IsProblem(res, 409, ErrorCodes.IdempotencyConflict);
+        await ResponseAssert.IsError(res, 409, ErrorCodes.IdempotencyConflict);
         Assert.Equal(49, await _demo.Stock(Blk));
     }
 
@@ -135,7 +140,7 @@ public sealed class OrderApiTests : IAsyncDisposable
         // 以「使用者 + Key」為範圍時，這是 poor 的新請求，因為沒有 token 而回 422
         var res = await _factory.CreateAuthenticatedClient("poor").Create(Order((Pnk, 1)), key);
 
-        await ProblemAssert.IsProblem(res, 422, ErrorCodes.ValidationExpired);
+        await ResponseAssert.IsError(res, 422, ErrorCodes.ValidationExpired);
     }
 
     [Theory]
@@ -152,7 +157,7 @@ public sealed class OrderApiTests : IAsyncDisposable
         };
         if (key is not null) msg.Headers.TryAddWithoutValidation("Idempotency-Key", key);
 
-        await ProblemAssert.IsProblem(await _demo.SendAsync(msg), 400, ErrorCodes.IdempotencyKeyInvalid);
+        await ResponseAssert.IsError(await _demo.SendAsync(msg), 400, ErrorCodes.IdempotencyKeyInvalid);
     }
 
     [Fact]
@@ -160,7 +165,7 @@ public sealed class OrderApiTests : IAsyncDisposable
     {
         var key = Guid.NewGuid().ToString();
         var res = await _demo.Create(Order((Blk, 1)), key);   // 沒有 token
-        await ProblemAssert.IsProblem(res, 422, ErrorCodes.ValidationExpired);
+        await ResponseAssert.IsError(res, 422, ErrorCodes.ValidationExpired);
 
         var order = await _demo.PlaceOk(Order((Blk, 1)), key);   // PlaceOk 斷言 201 且不是重播
         Assert.Equal(1_000_000 - 36900, order.RemainingBalance);
@@ -174,7 +179,7 @@ public sealed class OrderApiTests : IAsyncDisposable
         var token = (await _demo.ValidateOk(Order((Blk, 1)))).ValidationToken;
         var res = await _demo.Create(Order((Blk, 3)) with { ValidationToken = token }, Guid.NewGuid().ToString());
 
-        await ProblemAssert.IsProblem(res, 422, ErrorCodes.ValidationExpired);
+        await ResponseAssert.IsError(res, 422, ErrorCodes.ValidationExpired);
         Assert.Equal(50, await _demo.Stock(Blk));
     }
 
@@ -185,7 +190,7 @@ public sealed class OrderApiTests : IAsyncDisposable
         var res = await _factory.CreateAuthenticatedClient("poor")
             .Create(Order((Pnk, 1)) with { ValidationToken = token }, Guid.NewGuid().ToString());
 
-        await ProblemAssert.IsProblem(res, 422, ErrorCodes.ValidationExpired);
+        await ResponseAssert.IsError(res, 422, ErrorCodes.ValidationExpired);
     }
 
     [Fact]
@@ -195,7 +200,7 @@ public sealed class OrderApiTests : IAsyncDisposable
         var tampered = token[..5] + (token[5] == 'A' ? 'B' : 'A') + token[6..];
         var res = await _demo.Create(Order((Blk, 1)) with { ValidationToken = tampered }, Guid.NewGuid().ToString());
 
-        await ProblemAssert.IsProblem(res, 422, ErrorCodes.ValidationExpired);
+        await ResponseAssert.IsError(res, 422, ErrorCodes.ValidationExpired);
     }
 
     [Fact]
@@ -211,7 +216,7 @@ public sealed class OrderApiTests : IAsyncDisposable
 
         var res = await _demo.Create(req with { ValidationToken = token }, Guid.NewGuid().ToString());
 
-        await ProblemAssert.IsProblem(res, 422, ErrorCodes.ValidationExpired);
+        await ResponseAssert.IsError(res, 422, ErrorCodes.ValidationExpired);
         Assert.Equal(1_000_000, await _demo.Balance());
         Assert.Equal(50, await _demo.Stock(Blk));
     }
@@ -231,7 +236,7 @@ public sealed class OrderApiTests : IAsyncDisposable
             ],
             new RecipientReq("", "123", "台北"));
 
-        var p = await ProblemAssert.IsProblem(await _demo.Validate(req), 422, ErrorCodes.OrderValidationFailed);
+        var p = await ResponseAssert.IsError(await _demo.Validate(req), 422, ErrorCodes.OrderValidationFailed);
 
         Assert.Equal(
             [
@@ -247,7 +252,6 @@ public sealed class OrderApiTests : IAsyncDisposable
             ],
             p.Errors.Select(e => (e.Field!, e.Code)).ToList());
         Assert.Equal("庫存不足，剩餘 20 件", p.Errors[3].Message);
-        Assert.Equal("有 9 個項目未通過檢核", p.Detail);
     }
 
     [Theory]
@@ -259,24 +263,24 @@ public sealed class OrderApiTests : IAsyncDisposable
             Enumerable.Range(0, count).Select(i => new ItemReq($"X{i}", 0)).ToList(),
             new RecipientReq("", "", ""));
 
-        var p = await ProblemAssert.IsProblem(await _demo.Validate(req), 422, ErrorCodes.InvalidItems);
-        Assert.Equal([new ProblemError("items", ErrorCodes.InvalidItems, "訂單明細需為 1～10 列")], p.Errors);
+        var p = await ResponseAssert.IsError(await _demo.Validate(req), 422, ErrorCodes.InvalidItems);
+        Assert.Equal([new ErrorItem("items", ErrorCodes.InvalidItems, "訂單明細需為 1～10 列")], p.Errors);
     }
 
     [Fact]
     public async Task Validate_InsufficientBalance_HasNoField()
     {
         var poor = _factory.CreateAuthenticatedClient("poor");   // 餘額 1,000
-        var p = await ProblemAssert.IsProblem(await poor.Validate(Order((Pnk, 1))), 422, ErrorCodes.InsufficientBalance);
+        var p = await ResponseAssert.IsError(await poor.Validate(Order((Pnk, 1))), 422, ErrorCodes.InsufficientBalance);
 
-        Assert.Equal([new ProblemError(null, ErrorCodes.InsufficientBalance, "帳戶餘額不足")], p.Errors);
+        Assert.Equal([new ErrorItem(null, ErrorCodes.InsufficientBalance, "帳戶餘額不足")], p.Errors);
     }
 
     [Fact]
     public async Task Validate_SkipsBalanceCheck_WhenAnyLineIsInvalid()
     {
         var poor = _factory.CreateAuthenticatedClient("poor");
-        var p = await ProblemAssert.IsProblem(await poor.Validate(Order((Pnk, 1), (Old, 1))), 422, ErrorCodes.ProductUnavailable);
+        var p = await ResponseAssert.IsError(await poor.Validate(Order((Pnk, 1), (Old, 1))), 422, ErrorCodes.ProductUnavailable);
 
         Assert.DoesNotContain(p.Errors, e => e.Code == ErrorCodes.InsufficientBalance);
     }
@@ -293,7 +297,7 @@ public sealed class OrderApiTests : IAsyncDisposable
         var res = await _demo.Validate(Order((Pnk, 1)) with { Recipient = Recipient with { Name = name } });
 
         if (ok) Assert.Equal(HttpStatusCode.OK, res.StatusCode);
-        else Assert.Equal("recipient.name", (await ProblemAssert.IsProblem(res, 422, ErrorCodes.InvalidRecipient)).Errors.Single().Field);
+        else Assert.Equal("recipient.name", (await ResponseAssert.IsError(res, 422, ErrorCodes.InvalidRecipient)).Errors.Single().Field);
     }
 
     [Theory]
@@ -305,7 +309,7 @@ public sealed class OrderApiTests : IAsyncDisposable
     public async Task Validate_RejectsInvalidPhone(string phone)
     {
         var res = await _demo.Validate(Order((Pnk, 1)) with { Recipient = Recipient with { Phone = phone } });
-        Assert.Equal("recipient.phone", (await ProblemAssert.IsProblem(res, 422, ErrorCodes.InvalidRecipient)).Errors.Single().Field);
+        Assert.Equal("recipient.phone", (await ResponseAssert.IsError(res, 422, ErrorCodes.InvalidRecipient)).Errors.Single().Field);
     }
 
     [Fact]
@@ -319,7 +323,7 @@ public sealed class OrderApiTests : IAsyncDisposable
         var balance = await _demo.Balance();
 
         var res = await _demo.Create(req with { ValidationToken = token }, Guid.NewGuid().ToString());
-        var p = await ProblemAssert.IsProblem(res, 422, ErrorCodes.OutOfStock);
+        var p = await ResponseAssert.IsError(res, 422, ErrorCodes.OutOfStock);
 
         // 全有或全無：第 1 列（Pnk）沒有被扣
         Assert.Equal("items[1].quantity", p.Errors.Single().Field);
@@ -337,7 +341,7 @@ public sealed class OrderApiTests : IAsyncDisposable
     [InlineData("""{"items":[{"productId":"IP15-128-PNK","quantity":1}]}""", "recipient")]
     public async Task Validate_WithMalformedBody_Returns400(string json, string field)
     {
-        var p = await ProblemAssert.IsProblem(await _demo.PostJsonText(ValidateUrl, json), 400, ErrorCodes.ValidationFailed);
+        var p = await ResponseAssert.IsError(await _demo.PostJsonText(ValidateUrl, json), 400, ErrorCodes.ValidationFailed);
         Assert.Contains(p.Errors, e => e.Field == field);
     }
 
@@ -350,7 +354,7 @@ public sealed class OrderApiTests : IAsyncDisposable
     [InlineData("..%2F..%2Fetc")]
     public async Task GetOrder_NotFoundOrBadFormat_Returns404(string orderId)
     {
-        await ProblemAssert.IsProblem(await _demo.GetAsync($"/api/orders/{orderId}"), 404, ErrorCodes.OrderNotFound);
+        await ResponseAssert.IsError(await _demo.GetAsync($"/api/orders/{orderId}"), 404, ErrorCodes.OrderNotFound);
     }
 
     [Fact]
@@ -359,7 +363,7 @@ public sealed class OrderApiTests : IAsyncDisposable
         var order = await _demo.PlaceOk(Order((Pnk, 1)));
         var poor = _factory.CreateAuthenticatedClient("poor");
 
-        var p = await ProblemAssert.IsProblem(await poor.GetAsync($"/api/orders/{order.OrderId}"), 404, ErrorCodes.OrderNotFound);
+        var p = await ResponseAssert.IsError(await poor.GetAsync($"/api/orders/{order.OrderId}"), 404, ErrorCodes.OrderNotFound);
         Assert.Empty(p.Errors);
     }
 
@@ -367,8 +371,8 @@ public sealed class OrderApiTests : IAsyncDisposable
     public async Task OrderEndpoints_RequireLogin()
     {
         var anon = _factory.CreateClient();
-        await ProblemAssert.IsProblem(await anon.Validate(Order((Pnk, 1))), 401, ErrorCodes.Unauthorized);
-        await ProblemAssert.IsProblem(await anon.Create(Order((Pnk, 1)), Guid.NewGuid().ToString()), 401, ErrorCodes.Unauthorized);
-        await ProblemAssert.IsProblem(await anon.GetAsync("/api/orders/ORD-20261217-000001"), 401, ErrorCodes.Unauthorized);
+        await ResponseAssert.IsError(await anon.Validate(Order((Pnk, 1))), 401, ErrorCodes.Unauthorized);
+        await ResponseAssert.IsError(await anon.Create(Order((Pnk, 1)), Guid.NewGuid().ToString()), 401, ErrorCodes.Unauthorized);
+        await ResponseAssert.IsError(await anon.GetAsync("/api/orders/ORD-20261217-000001"), 401, ErrorCodes.Unauthorized);
     }
 }

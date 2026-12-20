@@ -23,8 +23,13 @@ public sealed class InMemoryProductRepository : IProductRepository
             StringComparer.Ordinal);
     }
 
-    public IReadOnlyList<Product> GetAll() => _ordered;
+    public IReadOnlyList<Product> GetAll()
+    {
+        return _ordered;
+    }
 
-    public bool TryGet(string productId, out Product product) =>
-        _products.TryGetValue(productId, out product!);
+    public bool TryGet(string productId, out Product product)
+    {
+        return _products.TryGetValue(productId, out product!);
+    }
 }

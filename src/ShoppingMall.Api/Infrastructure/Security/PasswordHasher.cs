@@ -16,7 +16,10 @@ public static class PasswordHasher
     /// </summary>
     public const string DummyHash = "$2a$12$mGrlfrO4wJxC84w2TZ/.jeiENX5RsfyQN7BLUUwqyaGxVS.l.Jz7u";
 
-    public static string Hash(string password) => BCrypt.Net.BCrypt.HashPassword(password, WorkFactor);
+    public static string Hash(string password)
+    {
+        return BCrypt.Net.BCrypt.HashPassword(password, WorkFactor);
+    }
 
     public static bool Verify(string password, string hash)
     {

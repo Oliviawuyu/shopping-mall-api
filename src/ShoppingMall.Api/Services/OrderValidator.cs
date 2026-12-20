@@ -11,13 +11,16 @@ namespace ShoppingMall.Api.Services;
 /// <summary>整理過的訂單輸入：收件資料與備註已 Trim、去除控制字元；明細保持原樣交給檢核。</summary>
 public sealed record OrderInput(IReadOnlyList<OrderItemRequest?> Items, Recipient Recipient, string Remark)
 {
-    public static OrderInput From(IReadOnlyList<OrderItemRequest?> items, RecipientRequest recipient, string? remark) => new(
-        items,
-        new Recipient(
-            (recipient.Name ?? "").Trim(),
-            (recipient.Phone ?? "").Trim(),
-            (recipient.Address ?? "").Trim()),
-        RemoveControlChars(remark ?? "").Trim());
+    public static OrderInput From(IReadOnlyList<OrderItemRequest?> items, RecipientRequest recipient, string? remark)
+    {
+        return new OrderInput(
+            items,
+            new Recipient(
+                (recipient.Name ?? "").Trim(),
+                (recipient.Phone ?? "").Trim(),
+                (recipient.Address ?? "").Trim()),
+            RemoveControlChars(remark ?? "").Trim());
+    }
 
     private static string RemoveControlChars(string s)
     {
@@ -32,13 +35,23 @@ public sealed record OrderInput(IReadOnlyList<OrderItemRequest?> Items, Recipien
 /// <summary>通過檢核的明細。價格為檢核當下從 Repository 讀到的值（只讀一次）。</summary>
 public sealed record ValidatedLine(string ProductId, string Name, int Quantity, decimal UnitPrice)
 {
-    public decimal LineAmount => UnitPrice * Quantity;
+    public decimal LineAmount
+    {
+        get { return UnitPrice * Quantity; }
+    }
 }
 
 public sealed record OrderCheck(IReadOnlyList<ApiError> Errors, IReadOnlyList<ValidatedLine> Lines)
 {
-    public bool IsValid => Errors.Count == 0;
-    public decimal TotalAmount => Lines.Sum(l => l.LineAmount);
+    public bool IsValid
+    {
+        get { return Errors.Count == 0; }
+    }
+
+    public decimal TotalAmount
+    {
+        get { return Lines.Sum(l => l.LineAmount); }
+    }
 }
 
 /// <summary>
@@ -47,8 +60,15 @@ public sealed record OrderCheck(IReadOnlyList<ApiError> Errors, IReadOnlyList<Va
 /// SemaphoreSlim 不可重入，會卡死自己。
 /// 錯誤訊息不包含使用者輸入的原值（避免反射型 XSS 與 Log Injection）。
 /// </summary>
-public sealed class OrderValidator(IProductRepository products)
+public sealed class OrderValidator
 {
+    private readonly IProductRepository _products;
+
+    public OrderValidator(IProductRepository products)
+    {
+        _products = products;
+    }
+
     public const int MaxItems = 10;
     public const int MinQuantity = 1;
     public const int MaxQuantity = 99;
@@ -56,7 +76,10 @@ public sealed class OrderValidator(IProductRepository products)
     private static readonly Regex ProductIdFormat = new(@"^[A-Za-z0-9-]{1,32}\z", RegexOptions.Compiled);
     private static readonly Regex PhoneFormat = new(@"^09[0-9]{8}\z", RegexOptions.Compiled);
 
-    public static bool IsValidProductId(string? id) => id is not null && ProductIdFormat.IsMatch(id);
+    public static bool IsValidProductId(string? id)
+    {
+        return id is not null && ProductIdFormat.IsMatch(id);
+    }
 
     public OrderCheck Validate(OrderInput input, decimal availableBalance)
     {
@@ -89,7 +112,7 @@ public sealed class OrderValidator(IProductRepository products)
             // 規則 3：格式正確且存在（區分大小寫）
             var lineOk = true;
             Product? product = null;
-            if (!IsValidProductId(productId) || !products.TryGet(productId!, out product))
+            if (!IsValidProductId(productId) || !_products.TryGet(productId!, out product))
             {
                 errors.Add(new ApiError(idField, ErrorCodes.ProductNotFound, "找不到此商品"));
                 lineOk = false;

@@ -15,15 +15,9 @@ public static class ModelStateErrors
     public static IActionResult ToResponse(ActionContext context)
     {
         var errors = ToApiErrors(context.ModelState);
-        var pd = ErrorWriter.Create(
-            context.HttpContext, StatusCodes.Status400BadRequest, ErrorCodes.ValidationFailed,
-            $"有 {errors.Count} 個欄位格式不正確", errors);
-
-        return new ObjectResult(pd)
-        {
-            StatusCode = StatusCodes.Status400BadRequest,
-            ContentTypes = { "application/problem+json" },
-        };
+        var response = ErrorWriter.Create(
+            context.HttpContext, StatusCodes.Status400BadRequest, ErrorCodes.ValidationFailed, errors);
+        return new BadRequestObjectResult(response);
     }
 
     public static IReadOnlyList<ApiError> ToApiErrors(ModelStateDictionary modelState)

@@ -9,7 +9,10 @@ namespace ShoppingMall.Tests;
 /// <summary>限流調成每分鐘 3 次，方便觸發。</summary>
 public sealed class LowRateLimitFactory : ApiFactory
 {
-    protected override int RateLimitPerMinute => 3;
+    protected override int RateLimitPerMinute
+    {
+        get { return 3; }
+    }
 }
 
 /// <summary>簡化版限流：只限制登入（依 IP），超過回統一格式 429 + Retry-After。</summary>
@@ -18,7 +21,10 @@ public sealed class RateLimitTests : IAsyncDisposable
     // 每個測試各自一個應用程式，計數不會互相影響
     private readonly LowRateLimitFactory _factory = new();
 
-    public ValueTask DisposeAsync() => _factory.DisposeAsync();
+    public ValueTask DisposeAsync()
+    {
+        return _factory.DisposeAsync();
+    }
 
     [Fact]
     public async Task Login_FourthAttemptWithinAMinute_Returns429_WithRetryAfter()
@@ -30,9 +36,9 @@ public sealed class RateLimitTests : IAsyncDisposable
             Assert.Equal(HttpStatusCode.Unauthorized, ok.StatusCode);   // 帳密錯誤，但還沒被限流
         }
 
-        var res = await client.PostAsJsonAsync("/api/auth/login", new { username = "demo", password = "Demo@1234" });
+        var res = await client.PostAsJsonAsync("/api/auth/login", new { username = "demo", password = "Mall-demo-7391" });
 
-        await ProblemAssert.IsProblem(res, 429, ErrorCodes.TooManyRequests);
+        await ResponseAssert.IsError(res, 429, ErrorCodes.TooManyRequests);
         var retryAfter = int.Parse(res.Headers.GetValues("Retry-After").Single());
         Assert.InRange(retryAfter, 1, 60);
     }

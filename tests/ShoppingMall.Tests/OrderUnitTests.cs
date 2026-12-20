@@ -17,13 +17,20 @@ public sealed class ValidationTokenTests
     private static readonly ValidatedLine Blk = new("IP16P-256-BLK", "黑", 2, 36900);
     private static readonly ValidatedLine Pnk = new("IP15-128-PNK", "粉", 1, 24900);
 
-    public ValidationTokenTests() => _tokens = NewService(RandomNumberGenerator.GetBytes(32));
+    public ValidationTokenTests()
+    {
+        _tokens = NewService(RandomNumberGenerator.GetBytes(32));
+    }
 
-    private ValidationTokenService NewService(byte[] key) =>
-        new(Options.Create(new SecretKeys { ValidationHmacKey = key }), _time);
+    private ValidationTokenService NewService(byte[] key)
+    {
+        return new ValidationTokenService(Options.Create(new SecretKeys { ValidationHmacKey = key }), _time);
+    }
 
-    private static List<OrderItemRequest?> Req(params (string Id, int Qty)[] items) =>
-        items.Select(i => (OrderItemRequest?)new OrderItemRequest(i.Id, i.Qty)).ToList();
+    private static List<OrderItemRequest?> Req(params (string Id, int Qty)[] items)
+    {
+        return items.Select(i => (OrderItemRequest?)new OrderItemRequest(i.Id, i.Qty)).ToList();
+    }
 
     [Fact]
     public void Issue_ThenVerify_Succeeds_RegardlessOfItemOrder()
@@ -104,10 +111,13 @@ public sealed class ValidationTokenTests
 /// <summary>冪等比對內容、加鎖順序、訂單編號的規則。</summary>
 public sealed class OrderRuleTests
 {
-    private static OrderInput Input(string remark = "", params (string? Id, int Qty)[] items) => OrderInput.From(
-        items.Select(i => (OrderItemRequest?)new OrderItemRequest(i.Id, i.Qty)).ToList(),
-        new RecipientRequest("王小明", "0912345678", "台北市中正區重慶南路一段122號"),
-        remark);
+    private static OrderInput Input(string remark = "", params (string? Id, int Qty)[] items)
+    {
+        return OrderInput.From(
+            items.Select(i => (OrderItemRequest?)new OrderItemRequest(i.Id, i.Qty)).ToList(),
+            new RecipientRequest("王小明", "0912345678", "台北市中正區重慶南路一段122號"),
+            remark);
+    }
 
     [Fact]
     public void RequestHash_IgnoresItemOrder_AndNormalizedWhitespace()

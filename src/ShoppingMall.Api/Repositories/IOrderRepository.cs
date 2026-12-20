@@ -8,4 +8,7 @@ public interface IOrderRepository
     bool TryAdd(Order order);
 
     bool TryGet(string orderId, out Order order);
+
+    /// <summary>某位使用者的所有訂單，由舊到新；沒有訂單時回傳空清單。</summary>
+    IReadOnlyList<Order> GetByUser(string username);
 }

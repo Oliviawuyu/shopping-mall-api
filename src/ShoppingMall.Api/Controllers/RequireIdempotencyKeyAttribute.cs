@@ -25,7 +25,9 @@ public sealed class RequireIdempotencyKeyAttribute : Attribute, IResourceFilter
 
     public void OnResourceExecuted(ResourceExecutedContext context) { }
 
-    public static string Get(HttpContext http) =>
-        http.Items[ItemKey] as string
-        ?? throw new InvalidOperationException($"{nameof(RequireIdempotencyKeyAttribute)} is not applied");
+    public static string Get(HttpContext http)
+    {
+        return http.Items[ItemKey] as string
+            ?? throw new InvalidOperationException($"{nameof(RequireIdempotencyKeyAttribute)} is not applied");
+    }
 }

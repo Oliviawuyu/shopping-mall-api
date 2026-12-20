@@ -3,7 +3,6 @@ using System.Text.Json.Serialization;
 using ShoppingMall.Api.Infrastructure;
 using ShoppingMall.Api.Infrastructure.Errors;
 using ShoppingMall.Api.Infrastructure.Security;
-using ShoppingMall.Api.Logging;
 using ShoppingMall.Api.Middleware;
 using ShoppingMall.Api.Repositories;
 using ShoppingMall.Api.Services;
@@ -17,8 +16,8 @@ builder.WebHost.ConfigureKestrel(o =>
     o.AddServerHeader = false;
 });
 
-// ── 統一錯誤格式（必須在 AddControllers 之前，見 ProblemDetailsSetup）
-builder.Services.AddUnifiedProblemDetails();
+// ── 例外 → 統一回應格式（ResponseData）
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
 // ── Controllers 與 JSON 嚴格解析
 builder.Services
@@ -32,10 +31,14 @@ builder.Services
         json.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow; // 未知欄位 → 400
         json.NumberHandling = JsonNumberHandling.Strict;                    // "quantity": "2" → 400
         json.AllowDuplicateProperties = false;                              // 重複欄位 → 400
-        json.Encoder = ProblemDetailsSetup.Encoder;                         // 中文不轉成 \uXXXX
+        json.Encoder = ErrorWriter.Encoder;                                 // 中文不轉成 \uXXXX
         json.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseUpper));
     })
-    .ConfigureApiBehaviorOptions(o => o.InvalidModelStateResponseFactory = ModelStateErrors.ToResponse);
+    .ConfigureApiBehaviorOptions(o =>
+    {
+        o.InvalidModelStateResponseFactory = ModelStateErrors.ToResponse;   // 400 改用統一回應格式
+        o.SuppressMapClientErrors = true;                                   // 415 等不用框架的格式，交給 UseStatusCodePages
+    });
 
 // ── 設定與安全
 builder.Services.AddSecretKeys();
@@ -43,8 +46,6 @@ builder.Services.AddJwtAuthentication(builder.Configuration);   // JWT 驗證 + 
 builder.Services.AddFrontendCors(builder.Configuration);
 builder.Services.AddApiRateLimiting();                          // 限流：login（依 IP）
 builder.Services.AddOpenApi(o => o.AddDocumentTransformer<BearerSecurityTransformer>());
-builder.Services.AddHttpContextAccessor();
-builder.Services.AddSingleton<IAuditLogger, AuditLogger>();
 
 // ── Singleton：整個程式只建立一個，所有請求共用
 // 時鐘：取得現在時間都透過它，測試時可換成假時鐘快轉
@@ -75,10 +76,19 @@ var app = builder.Build();
 
 // ── 中介層順序
 app.UseMiddleware<CorrelationIdMiddleware>();   // 1. 最外層：之後所有日誌與錯誤回應都有 CorrelationId
-app.UseExceptionHandler();                       // 2. 例外 → 統一錯誤格式
-app.UseStatusCodePages();                        // 3. 無 body 的 404／405 補上統一格式
-if (!app.Environment.IsDevelopment()) app.UseHsts();
-app.UseHttpsRedirection();
+app.UseExceptionHandler(_ => { });               // 2. 例外 → 統一回應格式（實際處理在 GlobalExceptionHandler）
+app.UseStatusCodePages(context =>                // 3. 框架產生、沒有內容的 404／405／415 補上統一回應格式
+{
+    var http = context.HttpContext;
+    var status = http.Response.StatusCode;
+    return ErrorWriter.WriteAsync(http, status, ErrorCodes.FromStatus(status));
+});
+if (!app.Environment.IsDevelopment())
+{
+    // 本機開發用 HTTP（資料不會離開電腦，也不必準備憑證）；其他環境一律要求 HTTPS
+    app.UseHsts();              // 告訴瀏覽器：之後只能用 HTTPS 連線
+    app.UseHttpsRedirection();  // 用 HTTP 連進來就轉到 HTTPS
+}
 app.UseMiddleware<SecurityHeadersMiddleware>();  // 4. 安全標頭
 app.UseCors(CorsSetup.PolicyName);               // 5. 在驗證、限流之前；預檢請求在此結束
 
@@ -106,14 +116,14 @@ app.UseRateLimiter();
 
 // 8. 檢查權限（Authorization）：確認「你能不能進這支 API」
 //    預設規則（FallbackPolicy，見 JwtSetup）：所有 API 都需要登入，只有標示 [AllowAnonymous] 的例外。
-//    需要登入卻沒有有效 token → 回 401（token 過期回 TOKEN_EXPIRED，其他回 UNAUTHORIZED，皆為統一錯誤格式）。
+//    需要登入卻沒有有效 token → 回 401（token 過期回 TOKEN_EXPIRED，其他回 UNAUTHORIZED，皆為統一回應格式）。
 //    順序必須在 UseAuthentication 之後：要先知道你是誰，才能判斷你能不能進。
 app.UseAuthorization();
 
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi().AllowAnonymous();           // /openapi/v1.json；FallbackPolicy 下需明確允許匿名
-    // 開發時打開根目錄 https://localhost:5001/ 直接導向 Swagger（否則根目錄不存在、未登入會回 401）
+    // 開發時打開根目錄 http://localhost:5001/ 直接導向 Swagger（否則根目錄不存在、未登入會回 401）
     app.MapGet("/", () => Results.Redirect("/swagger")).AllowAnonymous().ExcludeFromDescription();
 }
 

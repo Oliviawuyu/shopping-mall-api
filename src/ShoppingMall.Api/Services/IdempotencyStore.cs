@@ -32,8 +32,15 @@ public sealed record IdempotencyRecord(string RequestHash, OrderResponse Respons
 /// 註冊為 Singleton：整個應用程式共用同一份紀錄。資料在記憶體中，重啟即消失；
 /// 多台主機時需改放 Redis 等共用儲存，每台主機才看得到同一份紀錄。
 /// </summary>
-public sealed class IdempotencyStore(TimeProvider time)   // TimeProvider：測試可用假時間快轉 24 小時
+public sealed class IdempotencyStore
 {
+    private readonly TimeProvider _time;   // 測試可用假時間快轉 24 小時
+
+    public IdempotencyStore(TimeProvider time)
+    {
+        _time = time;
+    }
+
     /// <summary>紀錄保留期限。</summary>
     public static readonly TimeSpan Ttl = TimeSpan.FromHours(24);
 
@@ -49,7 +56,7 @@ public sealed class IdempotencyStore(TimeProvider time)   // TimeProvider：測�
         if (_records.TryGetValue((user, key), out record!))
         {
             // 24 小時內：有效
-            if (time.GetUtcNow() - record.CreatedAt < Ttl) return true;
+            if (_time.GetUtcNow() - record.CreatedAt < Ttl) return true;
 
             // 已過期：順手刪掉，當作沒有紀錄。
             // 刪除時連「讀到的這一筆」一起比對（KeyValuePair）：若此時剛好有人寫入了新紀錄，
@@ -65,5 +72,8 @@ public sealed class IdempotencyStore(TimeProvider time)   // TimeProvider：測�
     /// 呼叫端必須持有該使用者的帳戶鎖：同一把 Key 並行送出時，第二個請求取得鎖後再 TryGet，
     /// 才能保證看到第一個請求存入的紀錄，而不會重複建單。
     /// </summary>
-    public void Save(string user, string key, IdempotencyRecord record) => _records[(user, key)] = record;
+    public void Save(string user, string key, IdempotencyRecord record)
+    {
+        _records[(user, key)] = record;
+    }
 }

@@ -15,6 +15,8 @@ public sealed class InMemoryAccountRepository : IAccountRepository
             StringComparer.Ordinal);
     }
 
-    public bool TryGet(string username, out Account account) =>
-        _accounts.TryGetValue(username, out account!);
+    public bool TryGet(string username, out Account account)
+    {
+        return _accounts.TryGetValue(username, out account!);
+    }
 }

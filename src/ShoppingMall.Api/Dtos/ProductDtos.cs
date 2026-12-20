@@ -6,5 +6,14 @@ namespace ShoppingMall.Api.Dtos;
 public sealed record ProductResponse(
     string ProductId, string Name, string Series, decimal Price, int Stock, ProductStatus Status)
 {
-    public static ProductResponse From(Product p) => new(p.ProductId, p.Name, p.Series, p.Price, p.Stock, p.Status);
+    public static ProductResponse From(Product product)
+    {
+        return new ProductResponse(
+            product.ProductId,
+            product.Name,
+            product.Series,
+            product.Price,
+            product.Stock,
+            product.Status);
+    }
 }

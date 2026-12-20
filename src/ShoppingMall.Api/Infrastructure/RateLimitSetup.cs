@@ -2,7 +2,6 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using ShoppingMall.Api.Infrastructure.Errors;
-using ShoppingMall.Api.Logging;
 
 namespace ShoppingMall.Api.Infrastructure;
 
@@ -40,28 +39,30 @@ public static class RateLimitSetup
                 if (ctx.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
                     http.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString();
 
-                http.RequestServices.GetRequiredService<IAuditLogger>().Write(new AuditEvent(
-                    "RATE_LIMITED", false, http.User.Identity?.Name, ErrorCodes.TooManyRequests,
-                    new Dictionary<string, object?> { ["Path"] = http.Request.Path.Value }));
-
                 await ErrorWriter.WriteAsync(http, StatusCodes.Status429TooManyRequests, ErrorCodes.TooManyRequests);
             };
         });
         return services;
     }
 
-    private static RateLimitPartition<string> FixedWindow(string key, int limit) =>
-        RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
+    private static RateLimitPartition<string> FixedWindow(string key, int limit)
+    {
+        return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = limit,
             Window = Window,
             QueueLimit = 0,
         });
+    }
 
     // 設定在請求時才讀取（不是在 Program 啟動時讀），整合測試注入的設定才會生效
-    private static RateLimitSettings Settings(HttpContext http) =>
-        http.RequestServices.GetRequiredService<IOptions<RateLimitSettings>>().Value;
+    private static RateLimitSettings Settings(HttpContext http)
+    {
+        return http.RequestServices.GetRequiredService<IOptions<RateLimitSettings>>().Value;
+    }
 
-    private static string ClientIp(HttpContext http) =>
-        http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    private static string ClientIp(HttpContext http)
+    {
+        return http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    }
 }
