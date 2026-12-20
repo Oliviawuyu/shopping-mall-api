@@ -87,26 +87,49 @@ public sealed class ConcurrencyTests : IAsyncDisposable
         return items.Select(i => (OrderItemRequest?)new OrderItemRequest(i.Id, i.Qty)).ToList();
     }
 
-    private async Task<CreateOrderRequest> Prepare(string user, List<OrderItemRequest?> items)
+    /// <summary>一張已經檢核、等著送出的訂單。</summary>
+    private sealed record ReadyOrder(string User, CreateOrderRequest Request, string Key);
+
+    /// <summary>先做 Step 2 檢核、拿到 token，並配一把新的 Idempotency-Key。這時還沒有下單，也不會扣庫存。</summary>
+    private async Task<ReadyOrder> Prepare(string user, List<OrderItemRequest?> items)
     {
-        var v = await NewService().ValidateAsync(user, new ValidateOrderRequest(items, Recipient, ""), CancellationToken.None);
-        return new CreateOrderRequest(items, Recipient, "", v.ValidationToken);
+        var validated = await NewService().ValidateAsync(
+            user, new ValidateOrderRequest(items, Recipient, ""), CancellationToken.None);
+        var request = new CreateOrderRequest(items, Recipient, "", validated.ValidationToken);
+        return new ReadyOrder(user, request, Guid.NewGuid().ToString());
     }
 
-    /// <summary>所有工作等同一個起跑訊號再一起執行；回傳每個請求的結果（成功的訂單或錯誤碼）。</summary>
-    private static async Task<List<(CreateOrderResult? Ok, string? Error)>> RunTogether(
-        IEnumerable<Func<Task<CreateOrderResult>>> jobs)
+    /// <summary>
+    /// 同時送出所有訂單：先讓每張訂單都在起跑線等待，再一起放行。
+    /// 回傳每張的結果（成功的訂單或錯誤碼），順序與傳入的相同。
+    /// </summary>
+    private async Task<List<(CreateOrderResult? Ok, string? Error)>> SendTogether(List<ReadyOrder> orders)
     {
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var tasks = jobs.Select(job => Task.Run(async () =>
-        {
-            await start.Task;
-            try { return ((CreateOrderResult?)await job(), (string?)null); }
-            catch (AppException e) { return (null, e.Code); }
-        })).ToList();
 
-        start.SetResult();
-        return (await Task.WhenAll(tasks).WaitAsync(Timeout)).ToList();
+        var tasks = new List<Task<(CreateOrderResult? Ok, string? Error)>>();
+        foreach (var order in orders)
+        {
+            tasks.Add(Task.Run(() => SendAfterStart(order)));
+        }
+
+        start.SetResult();   // 鳴槍：所有等待中的訂單同時開始
+        var results = await Task.WhenAll(tasks).WaitAsync(Timeout);
+        return results.ToList();
+
+        async Task<(CreateOrderResult? Ok, string? Error)> SendAfterStart(ReadyOrder order)
+        {
+            await start.Task;   // 在起跑線等待
+            try
+            {
+                var result = await NewService().CreateAsync(order.User, order.Request, order.Key, CancellationToken.None);
+                return (result, null);
+            }
+            catch (AppException e)
+            {
+                return (null, e.Code);
+            }
+        }
     }
 
     private (int Stock, decimal Balance) State(string productId, string user)
@@ -122,11 +145,14 @@ public sealed class ConcurrencyTests : IAsyncDisposable
         // 100 位使用者各送 10 張、每張買 1 件，共 1,000 個請求同時搶 20 件。
         // 數量要夠多：加鎖區段很短，請求太少時即使沒有加鎖也不容易剛好撞在一起
         const int n = 1000;
-        var requests = await Task.WhenAll(Enumerable.Range(0, n)
-            .Select(i => Prepare(ConcurrencyFactory.User(i % 100), Items(("HOT", 1)))));
+        var orders = new List<ReadyOrder>();
+        for (var i = 0; i < n; i++)
+        {
+            var user = ConcurrencyFactory.User(i % 100);   // 輪流分給 u00～u99
+            orders.Add(await Prepare(user, Items(("HOT", 1))));
+        }
 
-        var results = await RunTogether(requests.Select((req, i) => (Func<Task<CreateOrderResult>>)(() =>
-            NewService().CreateAsync(ConcurrencyFactory.User(i % 100), req, Guid.NewGuid().ToString(), CancellationToken.None))));
+        var results = await SendTogether(orders);
 
         Assert.Equal(20, results.Count(r => r.Ok is not null));
         Assert.Equal(n - 20, results.Count(r => r.Error == ErrorCodes.OutOfStock));
@@ -146,10 +172,13 @@ public sealed class ConcurrencyTests : IAsyncDisposable
     public async Task NoDoubleSpend_OneAccountTenOrders_BalanceNeverNegative()
     {
         // tight 餘額 100,000；每張 30,000。各自檢核時都會通過，同時建單只能成功 3 張
-        var requests = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => Prepare("tight", Items(("A", 30)))));
+        var orders = new List<ReadyOrder>();
+        for (var i = 0; i < 10; i++)
+        {
+            orders.Add(await Prepare("tight", Items(("A", 30))));
+        }
 
-        var results = await RunTogether(requests.Select(req => (Func<Task<CreateOrderResult>>)(() =>
-            NewService().CreateAsync("tight", req, Guid.NewGuid().ToString(), CancellationToken.None))));
+        var results = await SendTogether(orders);
 
         Assert.Equal(3, results.Count(r => r.Ok is not null));
         Assert.Equal(7, results.Count(r => r.Error == ErrorCodes.InsufficientBalance));
@@ -166,11 +195,14 @@ public sealed class ConcurrencyTests : IAsyncDisposable
         // 若沒有帳戶鎖，兩張會讀到相同的餘額，後寫的蓋掉先寫的，少扣一筆錢
         const int n = 1000;
         var before = State("A", "u00").Balance;
-        var requests = await Task.WhenAll(Enumerable.Range(0, n)
-            .Select(i => Prepare("u00", Items((i % 2 == 0 ? "A" : "B", 1)))));
+        var orders = new List<ReadyOrder>();
+        for (var i = 0; i < n; i++)
+        {
+            var productId = i % 2 == 0 ? "A" : "B";   // 一半買 A、一半買 B
+            orders.Add(await Prepare("u00", Items((productId, 1))));
+        }
 
-        var results = await RunTogether(requests.Select(req => (Func<Task<CreateOrderResult>>)(() =>
-            NewService().CreateAsync("u00", req, Guid.NewGuid().ToString(), CancellationToken.None))));
+        var results = await SendTogether(orders);
 
         Assert.All(results, r => Assert.NotNull(r.Ok));
         Assert.Equal(before - results.Sum(r => r.Ok!.Order.TotalAmount), State("A", "u00").Balance);
@@ -179,11 +211,15 @@ public sealed class ConcurrencyTests : IAsyncDisposable
     [Fact]
     public async Task SameIdempotencyKey_SentTwentyTimesAtOnce_CreatesExactlyOneOrder()
     {
-        var key = Guid.NewGuid().ToString();
-        var req = await Prepare("u00", Items(("A", 2)));
+        // 只準備一張訂單，重複送 20 次，所以 Key 都相同
+        var order = await Prepare("u00", Items(("A", 2)));
+        var orders = new List<ReadyOrder>();
+        for (var i = 0; i < 20; i++)
+        {
+            orders.Add(order);
+        }
 
-        var results = await RunTogether(Enumerable.Range(0, 20).Select(_ => (Func<Task<CreateOrderResult>>)(() =>
-            NewService().CreateAsync("u00", req, key, CancellationToken.None))));
+        var results = await SendTogether(orders);
 
         Assert.All(results, r => Assert.NotNull(r.Ok));
         Assert.Single(results.Select(r => r.Ok!.Order.OrderId).Distinct());
@@ -197,12 +233,14 @@ public sealed class ConcurrencyTests : IAsyncDisposable
         // 一半的訂單明細是 [A, B]，另一半是 [B, A]。若照明細順序加鎖，會互相等待而死結；
         // 排序後一律先 A 再 B，所以 15 秒內一定完成
         const int n = 200;
-        var requests = await Task.WhenAll(Enumerable.Range(0, n).Select(i => Prepare(
-            ConcurrencyFactory.User(i % 100),
-            i % 2 == 0 ? Items(("A", 1), ("B", 1)) : Items(("B", 1), ("A", 1)))));
+        var orders = new List<ReadyOrder>();
+        for (var i = 0; i < n; i++)
+        {
+            var items = i % 2 == 0 ? Items(("A", 1), ("B", 1)) : Items(("B", 1), ("A", 1));
+            orders.Add(await Prepare(ConcurrencyFactory.User(i % 100), items));
+        }
 
-        var results = await RunTogether(requests.Select((req, i) => (Func<Task<CreateOrderResult>>)(() =>
-            NewService().CreateAsync(ConcurrencyFactory.User(i % 100), req, Guid.NewGuid().ToString(), CancellationToken.None))));
+        var results = await SendTogether(orders);
 
         Assert.All(results, r => Assert.NotNull(r.Ok));
         Assert.Equal(n, results.Select(r => r.Ok!.Order.OrderId).Distinct().Count());   // 訂單編號不重複
@@ -233,11 +271,13 @@ public sealed class ConcurrencyTests : IAsyncDisposable
     public async Task AllOrNothing_UnderContention_PartialOrdersNeverHappen()
     {
         // C 只有 5 件。20 張訂單各買 A×1 + C×1：成功 5 張；失敗的 15 張連 A 也不能扣
-        var requests = await Task.WhenAll(Enumerable.Range(0, 20)
-            .Select(i => Prepare(ConcurrencyFactory.User(i), Items(("A", 1), ("C", 1)))));
+        var orders = new List<ReadyOrder>();
+        for (var i = 0; i < 20; i++)
+        {
+            orders.Add(await Prepare(ConcurrencyFactory.User(i), Items(("A", 1), ("C", 1))));
+        }
 
-        var results = await RunTogether(requests.Select((req, i) => (Func<Task<CreateOrderResult>>)(() =>
-            NewService().CreateAsync(ConcurrencyFactory.User(i), req, Guid.NewGuid().ToString(), CancellationToken.None))));
+        var results = await SendTogether(orders);
 
         Assert.Equal(5, results.Count(r => r.Ok is not null));
         Assert.Equal(0, State("C", "u00").Stock);
@@ -248,12 +288,12 @@ public sealed class ConcurrencyTests : IAsyncDisposable
     public async Task CancelledWhileWaitingForLock_LeavesNoTrace()
     {
         // 先拿住 tight 的帳戶鎖，讓建單只能排隊；排隊中取消 → 不扣任何東西、鎖也不殘留
-        var req = await Prepare("tight", Items(("A", 1)));
+        var order = await Prepare("tight", Items(("A", 1)));
         using var cts = new CancellationTokenSource();
 
         await using (await Get<KeyedLock>().AcquireAsync(AccountService.LockKey("tight")))
         {
-            var pending = NewService().CreateAsync("tight", req, Guid.NewGuid().ToString(), cts.Token);
+            var pending = NewService().CreateAsync(order.User, order.Request, order.Key, cts.Token);
             await cts.CancelAsync();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(Timeout));
         }
